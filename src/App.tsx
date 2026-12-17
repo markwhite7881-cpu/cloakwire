@@ -8,7 +8,7 @@ import {ProfileErrorActions} from "@/components/ProfileErrorActions";
 import {useProfileErrorActions} from "@/hooks/useProfileErrorActions";
 import {useSourceRevisions} from "@/hooks/useSourceRevisions";
 import {activeEvidence,sourceForProfile,type ProfileSource,type ProfileEvidence} from "@/lib/profileEvidence";
-import { sameSessionIdentity, type DesktopHealthSnapshot, type SessionIdentity } from "@/lib/connectionHealth";
+import { sameProfileRef, sameSessionIdentity, type DesktopHealthSnapshot, type SessionIdentity } from "@/lib/connectionHealth";
 import { useProfileImport } from "@/hooks/useProfileImport";
 import { ProfileImportDialog } from "@/components/ProfileImportDialog";
 import { APP_VERSION } from "@/lib/appVersion";
@@ -53,8 +53,7 @@ import {
   buildConnectionProfiles,
   canStartManagedSelection,
   managedSelectionForProfile,
-  reconnectManagedProfile,
-  selectedManualOutbound,
+  managedDefaultOutbound,
 } from "@/lib/connectionProfiles";
 import {
   connectionProfileStorageKey,
@@ -65,10 +64,9 @@ import {
 import { useSubscriptions } from "@/hooks/useSubscriptions";
 import { useGeoIp } from "@/hooks/useGeoIp";
 import { useReadyProfileMetadata } from "@/hooks/useReadyProfileMetadata";
-import { isSupported, profileLabel } from "@/lib/outbound";
 import { basename } from "@/lib/utils";
-import { shouldFrontendApplySystemProxy } from "@/lib/systemProxy";
 import {
+  managedStartGuard,
   shouldReconnectAfterProfileSelection,
   shouldShowReconnectNotice,
 } from "@/lib/reconnectState";
@@ -95,6 +93,13 @@ const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 const TAB_KEYS = ["home", "servers", "config", "routing", "logs"] as const;
 type TabId = (typeof TAB_KEYS)[number];
 const DEFAULT_TAB: TabId = "home";
+
+function connectionKey(status: StatusReport, diagnostics: DesktopHealthSnapshot | null) {
+  // A probe can update network_generation or the effective outbound after
+  // rollback. These are native launch preconditions, not a change of owner.
+  const session = diagnostics?.session;
+  return JSON.stringify([status.run_id, session?.profile_ref, session?.profile_revision]);
+}
 
 function readStoredTab(): TabId {
   try {
@@ -280,13 +285,8 @@ function loadSettings(): GeneratorSettings {
       ) {
         merged.remote_dns = "1.1.1.1";
       }
-      // Preserve explicit/custom routing. Base-policy changes now require Apply.
-      if (parsed.tunnel_mode === "system_proxy") {
-        merged.tunnel_mode = "tun";
-        try {
-          window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
-        } catch { /* ignore */ }
-      }
+      // Preserve an explicitly chosen desktop proxy mode across restarts.
+      merged.verify_after_start = parsed.verify_after_start !== false;
       return merged;
     }
     // Fall back to v1 (silent migration).
@@ -351,6 +351,9 @@ export default function App() {
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [configPath, setConfigPath] = useState<string>("");
   const [busy, setBusy] = useState(false);
+  // A Stop supersedes any preparation or native launch. Compare by request
+  // identity so a late result cannot overwrite a subsequent start, either.
+  const transitionPending = useRef<{kind: "start" | "stop"} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [routingWarning, setRoutingWarning] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(readStoredTab);
@@ -508,7 +511,7 @@ export default function App() {
   const manualRevisions = useSourceRevisions(manualProfiles);
   const profileSources = profiles.map((profile,index)=>sourceForProfile(profile,manualRevisions[index]));
   const [attemptEvidence,setAttemptEvidence]=useState<ProfileEvidence|null>(null);
-  const contextKey=String(status.run_id??"stopped")+":"+JSON.stringify(diagnostics?.session??null);
+  const contextKey = connectionKey(status, diagnostics);
   const connectionContext=useRef(contextKey);connectionContext.current=contextKey;
   const [errorContext,setErrorContext]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
@@ -517,10 +520,8 @@ export default function App() {
   const [selectedIndex, setSelectedIndex, selectionMissing, isSelectionMissing] = useProfileSelection(profileKeys);
   const { recent, remember } = useRecentServers("cloakwire.desktop.recentProfiles",
     selectionRestoreSettled && !selectionNeedsChoice && !selectionMissing ? profileKeys[selectedIndex] : null);
-  const liveSelectionRef = useRef({ profiles, selectedIndex });
-  useEffect(() => {
-    liveSelectionRef.current = { profiles, selectedIndex };
-  }, [profiles, selectedIndex, manualStore.blocked, manualStore.state.status, t]);
+  const liveProfiles = useRef(profiles);
+  liveProfiles.current = profiles;
 
   // A subscription-owned server appears only after the Rust snapshot hydrates.
   // Keep Auto selected until that stable opaque key is available; never guess
@@ -550,19 +551,21 @@ export default function App() {
     }
   }, [lastServerPick, profiles, subs.loaded]);
 
-  // Save the server that actually reached Running, not merely the last row the
-  // user clicked. Reconnects therefore update this value only after success.
-  useEffect(() => {
-    if (!selectionRestoreSettled || status.status !== "running" || selectionNeedsChoiceRef.current || isSelectionMissing()) return;
-    const { profiles: currentProfiles, selectedIndex: currentIndex } = liveSelectionRef.current;
-    if (currentIndex === -1) {
-      saveLastServer({ kind: "auto" });
+  // A switch can succeed without leaving Running. Commit the actual request,
+  // resolving by stable key in case the list moved during native preparation.
+  const acceptSelection = useCallback((index: number) => {
+    const key = index === -1 ? null : connectionProfileStorageKey(profiles[index]);
+    const pick = key ? { kind: "profile" as const, key, version: 2 as const } : { kind: "auto" as const };
+    const accepted = restoreDesktopSelection(liveProfiles.current, pick);
+    if ((index !== -1 && !key) || accepted.kind !== "selected") {
+      requireSelectionChoice(true);
       return;
     }
-    const profile = currentProfiles[currentIndex];
-    const key = profile ? connectionProfileStorageKey(profile) : null;
-    if (key) saveLastServer({ kind: "profile", key });
-  }, [selectionRestoreSettled, status.status]);
+    requireSelectionChoice(false);
+    setSelectedIndex(accepted.index);
+    remember(key);
+    saveLastServer(pick);
+  }, [profiles, requireSelectionChoice, setSelectedIndex, remember]);
 
   const readyProfileMetadata = useReadyProfileMetadata(profiles);
 
@@ -660,6 +663,7 @@ export default function App() {
         setSelector(null);
       }
       // Polling must not dismiss a rejected candidate's error card.
+      return { status: st, diagnostics: health };
     } catch (e) {
       if(epoch===refreshEpoch.current)setError(humanError(e));
     }
@@ -739,20 +743,22 @@ export default function App() {
     const interval =
       status.status === "starting" || status.status === "stopping" ? 700 : 1800;
     pollTimerRef.current = window.setInterval(() => {
-      refresh();
+      // Only publish the final result of a native replacement or rollback.
+      if (!transitionPending.current) void refresh();
     }, interval);
     return () => {
       if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
     };
   }, [status.status, refresh]);
 
-  const startCancelledRef = useRef(false);
-  const onStart = useCallback(async (overrideSettings?: GeneratorSettings, requestedIndex = selectedIndex, target?:ProfileSource, expectedSession?:SessionIdentity, requestedSettingsRevision?:number): Promise<boolean> => {
-    const assertCurrent=profilePreparation();
-    const attemptContext=connectionContext.current;
-    startCancelledRef.current = false;
-    ++refreshEpoch.current;setHealthActionMessage(null);
-    if (manualStore.blocked || (!target && (selectionNeedsChoiceRef.current || isSelectionMissing()))) {
+  const onStart = useCallback(async (
+    overrideSettings?: GeneratorSettings,
+    requestedIndex?: number,
+    target?: ProfileSource,
+  ): Promise<boolean> => {
+    if (transitionPending.current || status.status === "starting" || status.status === "stopping") return false;
+    const index = requestedIndex ?? selectedIndex;
+    if (manualStore.blocked || (requestedIndex === undefined && (selectionNeedsChoiceRef.current || isSelectionMissing()))) {
       setError(t(selectionNeedsChoiceRef.current || isSelectionMissing() ? "profileStorage.choose" : `profileStorage.${manualStore.state.status}`));
       return false;
     }
@@ -760,161 +766,130 @@ export default function App() {
       setError("Preview mode — start the Tauri shell to actually run sing-box.");
       return false;
     }
-    if (!canStartManagedSelection(profiles, requestedIndex)) {
+    const selection = managedSelectionForProfile(manualProfiles, profiles, index);
+    if (!selection || !canStartManagedSelection(profiles, index)) {
       setError("Selected subscription configuration is not executable yet.");
       return false;
     }
-    const selection = managedSelectionForProfile(manualProfiles, profiles, requestedIndex);
-    if (!selection) {
-      setError("Selected subscription configuration is not executable yet.");
-      return false;
-    }
-    const effectiveSettings =
-      overrideSettings &&
-      typeof overrideSettings === "object" &&
-      "tunnel_mode" in overrideSettings
-        ? overrideSettings
-        : settingsRef.current;
-    const attemptRevision = requestedSettingsRevision ?? captureSettingsRevision();
+
+    const profile = profiles[index];
+    const source = target ?? profileSources[index] ?? null;
+    const assertCurrent = profilePreparation();
+    const attemptContext = connectionContext.current;
+    const guard = managedStartGuard(status, diagnosticsRef.current?.session);
+    const previous = settingsRef.current;
+    const effectiveSettings = {
+      ...(overrideSettings ?? previous),
+      default_outbound: managedDefaultOutbound(profile),
+    };
+    const attemptRevision = captureSettingsRevision();
+    const reconnect = status.status === "running" || reconnectFailed;
+    const attempt = {kind: "start"} as const;
+    transitionPending.current = attempt;
+    ++refreshEpoch.current;
+    setReconnectInProgress(reconnect);
     setBusy(true);
     setError(null);
-    setRoutingWarning(null);setAttemptEvidence(null);
+    setHealthActionMessage(null);
+    setAttemptEvidence(null);
     try {
-      // 1. Always generate a fresh config from the imported profiles
-      //    + current settings. The config we start with MUST include
-      //    the VPN servers, otherwise the proxy accepts connections
-      //    but routes them all to `direct`.
-      const expectedCatalogEpoch=await api.profileCatalogEpoch();
+      const expectedCatalogEpoch = await api.profileCatalogEpoch();
+      if (transitionPending.current !== attempt) return false;
       assertCurrent();
+      // Native code validates the candidate and owns both the process and
+      // system proxy until replacement or rollback has finished.
       const managed = await api.startManaged({
         expectedCatalogEpoch,
-        expectedIdle:!!target&&!expectedSession,
+        ...guard,
         ...selection,
-        expectedSourceRevision:(target??profileSources[requestedIndex])?.source_revision,
-        expectedSession,
-        manualProfileId:profiles[requestedIndex]?.kind==="manual"?profiles[requestedIndex].id:undefined,
+        expectedSourceRevision: source?.source_revision,
+        manualProfileId: profile?.kind === "manual" ? profile.id : undefined,
         settings: effectiveSettings,
       });
+      if (transitionPending.current !== attempt) return false;
+
+      // Commit only the accepted picker/mode change, leaving settings edited
+      // during preparation in place and pending for the next reconnect.
+      const latest = settingsRef.current;
+      settingsRef.current = {
+        ...latest,
+        default_outbound: effectiveSettings.default_outbound,
+        tunnel_mode: latest.tunnel_mode === previous.tunnel_mode ? effectiveSettings.tunnel_mode : latest.tunnel_mode,
+      };
+      setSettings(settingsRef.current);
+      acceptSelection(index);
       acknowledgeSettings(attemptRevision);
-      if (managed.routing.unavailable.length > 0) {
-        setRoutingWarning(t("home.xrayRoutingWarning", {
-          rules: managed.routing.unavailable.map((rule) => rule.label).join(", "),
-        }));
-      }
-      const path = managed.config_path;
-      setConfigPath(path);
-      const next = managed.status;
-      ++refreshEpoch.current;
-      setStatus(next);
-
-      // 3. Update system proxy state based on mode
-      if (shouldFrontendApplySystemProxy(next.engine, effectiveSettings.tunnel_mode)) {
-        const port = effectiveSettings.mixed_port ?? 2080;
-        try {
-          await api.applySystemProxy("127.0.0.1", port);
-        } catch (e) {
-          setError(
-            `sing-box is running, but the system proxy couldn't be ` +
-              `enabled automatically (${humanError(e)}). Set it ` +
-              "manually in Settings → Network → Proxy.",
-          );
-        }
-      } else if (next.engine === "singbox" && effectiveSettings.tunnel_mode === "tun") {
-        try {
-          await api.clearSystemProxy();
-        } catch {
-          // best-effort
-        }
-      }
-
-      await refresh();
-      setActiveTab("home");
+      setRoutingWarning(managed.routing.unavailable.length ? t("home.xrayRoutingWarning", {
+        rules: managed.routing.unavailable.map((rule) => rule.label).join(", "),
+      }) : null);
+      setConfigPath(managed.config_path);
+      setStatus(managed.status);
       setReconnectFailed(false);
+      await refresh();
+      if (transitionPending.current !== attempt) return false;
+      setActiveTab("home");
       return true;
     } catch (e) {
-      startCancelledRef.current = isProfileCheckCancelled(e);
-      if (!startCancelledRef.current) {const source=target??profileSources[requestedIndex]??null;const message=["profile_source_changed","profile_source_busy"].includes(humanError(e))?t("profileEvidence.changed"):humanError(e);setErrorSource(source);setErrorContext(attemptContext);setActionError(message);if(source)setAttemptEvidence({source,kind:"preflight",outcome:"failed",checked_at:Date.now()});setError(message);}
+      // Rejection may leave the original run intact, restart it with a new
+      // identity, or leave no running core if restoration itself failed.
+      if (transitionPending.current !== attempt) return false;
+      const restored = await refresh();
+      if (transitionPending.current !== attempt) return false;
+      const session = restored?.diagnostics?.session;
+      const previousSession = guard.expectedSession;
+      const sameOwner = session && previousSession && session.run_id === restored?.status.run_id &&
+        sameProfileRef(session.profile_ref, previousSession.profile_ref) &&
+        session.profile_revision === previousSession.profile_revision;
+      const cancelled = isProfileCheckCancelled(e);
+      setReconnectFailed(reconnect && !cancelled);
+      if (!cancelled) {
+        const reason = e instanceof Error ? e.message : humanError(e);
+        const message = ["profile_source_changed", "profile_source_busy"].includes(reason)
+          ? t("profileEvidence.changed") : humanError(e);
+        setErrorSource(source);
+        // A rollback can assign a fresh run ID to the same accepted profile.
+        // Leave stale retry cards blocked if another session took its place.
+        setErrorContext(sameOwner && restored ? connectionKey(restored.status, restored.diagnostics) : attemptContext);
+        setActionError(message);
+        if (source) setAttemptEvidence({source, kind: "preflight", outcome: "failed", checked_at: Date.now()});
+        setError(message);
+      }
       return false;
     } finally {
-      setBusy(false);
+      if (transitionPending.current === attempt) {
+        transitionPending.current = null;
+        setBusy(false);
+        setReconnectInProgress(false);
+      }
     }
-  }, [manualProfiles, profiles, selectedIndex, refresh, t, manualStore.blocked, manualStore.state.status, selectionNeedsChoice, manualRevisions, captureSettingsRevision, acknowledgeSettings]);
+  }, [status, selectedIndex, manualStore.blocked, manualStore.state.status, isSelectionMissing, t,
+    manualProfiles, profiles, profileSources, captureSettingsRevision, reconnectFailed, acceptSelection,
+    acknowledgeSettings, refresh]);
 
-  // Latest onStart, for handlers that need to call it after they've
-  // already scheduled a state update (so the new settings object
-  // is visible to onStart when it runs).
   const onStartRef = useRef(onStart);
   useEffect(() => {
     onStartRef.current = onStart;
   }, [onStart]);
 
-  const reconnectCurrentProfile = useCallback(async (overrideSettings?: GeneratorSettings, requestedIndex = selectedIndex): Promise<boolean> => {
-    if (manualStore.blocked || selectionNeedsChoiceRef.current || isSelectionMissing()) {
-      setError(t(selectionNeedsChoiceRef.current || isSelectionMissing() ? "profileStorage.choose" : `profileStorage.${manualStore.state.status}`)); return false;
-    }
-    if (!inTauri) return false;
-    // Capture before stopping. Edits during Stop belong to the next attempt,
-    // including when profile selection supplied an explicit settings snapshot.
-    const attemptSettings = overrideSettings ?? settingsRef.current;
-    const attemptRevision = captureSettingsRevision();
-    setReconnectInProgress(true);
-    setBusy(true);
-    setError(null);
-    try {
-      const started = await reconnectManagedProfile(profiles, requestedIndex, {
-        stop: async () => {
-          try {
-            await api.clearSystemProxy();
-          } catch {
-            // best-effort; the process stop/start remains authoritative
-          }
-          const stopped=await api.stop();
-          ++refreshEpoch.current;
-          setStatus(stopped);
-        },
-        start: (index) => onStartRef.current(attemptSettings, index, undefined, undefined, attemptRevision),
-      });
-      if (started) {
-        setReconnectFailed(false);
-      } else {
-        setReconnectFailed(!startCancelledRef.current);
-      }
-      return started;
-    } catch (e) {
-      const wasCancelled = isProfileCheckCancelled(e);
-      setReconnectFailed(!wasCancelled);
-      if (!wasCancelled) setError(humanError(e));
-      return false;
-    } finally {
-      setBusy(false);
-      setReconnectInProgress(false);
-    }
-  }, [profiles, selectedIndex, manualStore.blocked, manualStore.state.status, t, isSelectionMissing, captureSettingsRevision]);
-
   const onStop = useCallback(async () => {
-    ++refreshEpoch.current;setHealthActionMessage(null);
-    if (!inTauri) return;
+    if (!inTauri || transitionPending.current?.kind === "stop") return;
+    transitionPending.current = {kind: "stop"};
+    setReconnectInProgress(false);
+    ++refreshEpoch.current;
+    setHealthActionMessage(null);
     setBusy(true);
     setError(null);
-    setRoutingWarning(null);
     try {
-      // 1. Clear the system proxy FIRST. sing-box is about to die and
-      //    Windows DNS / WebView would otherwise sit without a working
-      //    resolver for the few seconds it takes the child to exit.
-      try {
-        await api.clearSystemProxy();
-      } catch {
-        // best-effort
-      }
-      // 2. Now ask sing-box to exit. (If we did it the other way
-      //    around, traffic would already be failing for ~2s before
-      //    Windows noticed it should bypass the proxy again.)
       const next = await api.stop();
       setStatus(next);
+      setRoutingWarning(null);
+      setReconnectFailed(false);
       await refresh();
     } catch (e) {
+      await refresh();
       setError(humanError(e));
     } finally {
+      transitionPending.current = null;
       setBusy(false);
     }
   }, [refresh]);
@@ -964,7 +939,7 @@ export default function App() {
     if (!inTauri) return;
     let unlisten: (() => void) | undefined;
     listen("tray:toggle-connect", () => {
-      if (liveStatusRef.current.status === "running") {
+      if (liveStatusRef.current.status === "running" || transitionPending.current?.kind === "start") {
         void onStopRef.current();
       } else {
         void onStartRef.current();
@@ -1102,27 +1077,18 @@ export default function App() {
 
   const onSelectProfile = useCallback(
     async (index: number) => {
-      // index === -1 means "Auto (best latency)" — drop the pin,
-      // let the `auto` urltest decide.
-      const isAuto = index === -1;
+      if (transitionPending.current || status.status === "starting" || status.status === "stopping") return;
+      if (shouldReconnectAfterProfileSelection(status.status)) {
+        await onStart(undefined, index);
+        return;
+      }
       const selected = profiles[index];
-      const pickedTag = isAuto
-        ? null
-        : selected?.kind === "manual" && isSupported(selected.outbound)
-          ? selected.outbound.tag
-          : selected?.kind === "subscription"
-            ? selected.label
-            : null;
-      const nextSettings = { ...settings, default_outbound: pickedTag };
       requireSelectionChoice(false);
       setSelectedIndex(index);
       remember(selected && connectionProfileStorageKey(selected));
-      handleSettingsChange(nextSettings);
-      if (shouldReconnectAfterProfileSelection(status.status)) {
-        await reconnectCurrentProfile(nextSettings, index);
-      }
+      handleSettingsChange({...settingsRef.current, default_outbound: managedDefaultOutbound(selected)});
     },
-    [profiles, settings, status.status, reconnectCurrentProfile, remember, handleSettingsChange],
+    [profiles, status.status, onStart, requireSelectionChoice, setSelectedIndex, remember, handleSettingsChange],
   );
 
   const onRemoveProfile = useCallback((idx: number) => {
@@ -1148,10 +1114,8 @@ export default function App() {
     contextKey,ownerContextKey:error?errorContext??undefined:undefined,
     target:error?(error===actionError?errorSource:null):acceptedSource,sources:profileSources,disabled:busy||healthActionBusy,
     refresh:subs.refreshOne,choose:()=>setActiveTab("servers"),
-    reconnect:async(index,target)=>{
-      const profile=profiles[index];
-      const default_outbound=profile?.kind==="manual"&&isSupported(profile.outbound)?profile.outbound.tag:profile?.kind==="subscription"?profile.label:null;
-      await onStart({...settingsRef.current,default_outbound},index,target,diagnostics?.session??undefined);
+    reconnect: async (index, target) => {
+      await onStart(undefined, index, target);
     }
   });
   const tabs: TabDef[] = useMemo(
@@ -1166,6 +1130,7 @@ export default function App() {
             status={status}
             statusLabel={status.status}
             busy={busy}
+            canInterrupt={reconnectInProgress && isRunning}
             error={error}
             errorActions={<ProfileErrorActions {...cardActions}/>}
             runtimeActions={!error?<ProfileErrorActions {...cardActions}/>:undefined}
@@ -1190,7 +1155,7 @@ export default function App() {
             onOpenImport={openImport}
             settings={settings}
             onSettingsChange={handleSettingsChange}
-            onReconnect={reconnectCurrentProfile}
+            onReconnect={onStart}
           />
         ),
       },
@@ -1277,6 +1242,7 @@ export default function App() {
       healthActionBusy,
       healthActionMessage,
       busy,
+      reconnectInProgress,
       error,
       configPath,
       manualProfiles,
@@ -1322,9 +1288,8 @@ export default function App() {
         <div className="atlas-rail-session">
           <StatusPill
             status={status.status}
-            disabled={busy}
+            disabled={busy && !(reconnectInProgress && isRunning)}
             onClick={() => {
-              if (busy) return;
               if (status.status === "running") {
                 void onStop();
               } else if (
@@ -1352,13 +1317,13 @@ export default function App() {
           className="relative z-10 flex items-center justify-between gap-3 border-b border-primary/20 bg-primary/5 px-6 py-2 text-xs"
         >
           <p className="text-foreground/80">
-            {t("settings.reconnectNotice")}
+            {t(reconnectInProgress ? "common.reconnecting" : reconnectFailed ? "settings.reconnectFailed" : "settings.reconnectNotice")}
           </p>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void reconnectCurrentProfile()}
+            onClick={() => void onStart()}
             disabled={busy}
             aria-busy={busy}
           >

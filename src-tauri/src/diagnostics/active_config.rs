@@ -28,15 +28,21 @@ pub struct SessionSource {
     name: Option<String>,
     revision: String,
     source_revision: Option<String>,
+    pub(super) verify_after_start: bool,
 }
 impl SessionSource {
     pub fn new(profile_ref: ProfileRef, name: Option<String>, config: &Value) -> Self {
         Self {
             source_revision: None,
+            verify_after_start: true,
             profile_ref,
             name,
             revision: format!("{:x}", Sha256::digest(config.to_string().as_bytes())),
         }
+    }
+    pub fn with_verify_after_start(mut self, enabled: bool) -> Self {
+        self.verify_after_start = enabled;
+        self
     }
     pub fn with_source_revision(mut self, revision: String) -> Self {
         self.source_revision = Some(revision);

@@ -241,3 +241,17 @@ async fn completed_manual_retry_invalidates_an_earlier_automatic_due_hint() {
         "manual checks bypass the automatic interval"
     );
 }
+
+#[test]
+fn disabling_startup_check_keeps_identity_manual_retry_and_hourly_checks() {
+    let state = SessionDiagnostics::default();
+    let mut launch = draft("chosen");
+    launch.source = launch.source.with_verify_after_start(false);
+    state.accept(7, EngineKind::Singbox, Some(launch));
+    let now = tokio::time::Instant::now();
+    let session = state.snapshot().session.unwrap();
+    assert_eq!(session.display_name.as_deref(), Some("chosen"));
+    assert!(!state.automatic_probe_due(7, now));
+    assert!(state.automatic_probe_due(7, now + std::time::Duration::from_secs(3601)));
+    assert!(state.begin(&session.identity).unwrap().lease.is_some());
+}

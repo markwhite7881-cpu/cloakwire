@@ -124,19 +124,26 @@ for (const engine of ["singbox", "xray"] as const) {
   });
 }
 
-test("desktop edits during Stop are not acknowledged with an older profile-selection snapshot", async ({page}, info) => {
+test("desktop edits during a managed switch stay pending and follow the accepted server", async ({page}, info) => {
   test.skip(info.project.name !== "desktop");
   await openFixture(page, info, {running: true, selectedFirst: true, tab: "home"});
-  await holdStart(page, false, "stop_singbox");
+  await holdStart(page, false);
   await page.locator(".atlas-server-trigger").click();
   await page.locator(".atlas-popover").getByRole("button", {name: /Second/}).click();
   await page.waitForFunction(() => !!(window as any).releaseRoutingStart);
+  await expect(page.locator(".atlas-server-trigger")).toContainText("First");
+  await expect(page.locator(".atlas-server-trigger")).toBeDisabled();
   await page.getByText("Routing", {exact: true}).first().click();
   await choosePolicy(page, false, "include");
   await page.evaluate(() => (window as any).releaseRoutingStart());
   await expect(page.getByRole("button", {name: "Reconnect now", exact: true})).toBeVisible();
+  await expect(page.locator(".atlas-server-trigger")).toContainText("Second");
   expect((await submittedRouting(page, false)).vpn_processes).toEqual([]);
   await page.getByRole("button", {name: "Reconnect now", exact: true}).click();
   await expect.poll(() => submittedRouting(page, false)).toMatchObject({vpn_processes: ["fixture.exe"], final_outbound: "direct"});
+  const calls = await page.evaluate(() => (window as any).nativeRequests);
+  expect(calls.filter((r: any) => ["stop_singbox", "clear_system_proxy", "apply_system_proxy"].includes(r.cmd))).toEqual([]);
+  expect(calls.filter((r: any) => r.cmd === "start_managed_singbox").map((r: any) => r.args.input.settings.default_outbound))
+    .toEqual(["Second", "Second"]);
   await expect(page.getByRole("button", {name: "Reconnect now", exact: true})).toHaveCount(0);
 });

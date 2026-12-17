@@ -152,6 +152,8 @@ pub async fn check_config(app: AppHandle, config_path: String) -> AppResult<Stri
 pub struct ManagedLaunchInput {
     #[serde(default, alias = "expectedIdle")]
     pub expected_idle: bool,
+    #[serde(default, alias = "expectedRunId")]
+    pub expected_run_id: Option<String>,
     #[serde(default, alias = "expectedCatalogEpoch")]
     pub expected_catalog_epoch: Option<String>,
     #[serde(default, alias = "expectedSourceRevision")]
@@ -186,6 +188,9 @@ pub struct ReadyProfileInput {
     pub routing: config::RoutingOptions,
     #[serde(default)]
     pub tunnel_mode: Option<config::TunnelMode>,
+    /// Run the post-start connection check. Diagnostic only.
+    #[serde(default)]
+    pub verify_after_start: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -244,6 +249,7 @@ async fn start_ready_profile_inner(
     ticket: Option<u64>,
 ) -> AppResult<ReadyProfileResult> {
     let check_ticket = ticket.unwrap_or_else(|| pm.begin_ready_profile_check());
+    let verify_after_start = input.verify_after_start.unwrap_or(true);
     let profile = subscriptions
         .resolve_child_profile(&input.subscription_id, &input.child_key)
         .await?;
@@ -291,6 +297,8 @@ async fn start_ready_profile_inner(
                 &input.routing,
                 source_ref,
                 check_ticket,
+                verify_after_start,
+                input.tunnel_mode.unwrap_or(config::TunnelMode::Tun),
             )
             .await;
         }
@@ -311,21 +319,16 @@ async fn start_ready_profile_inner(
             controller_url: None,
             profile_key: Some(profile.key),
             profile_name: Some(profile.name),
-            diagnostics: Some(ActiveLaunch::unavailable(source)),
+            diagnostics: Some(ActiveLaunch::unavailable(
+                source.with_verify_after_start(verify_after_start),
+            )),
             xray_stats,
         },
         check_ticket,
+        proxy,
     )
     .await?;
 
-    if let Some(proxy) = proxy {
-        let run = status
-            .run_id
-            .as_deref()
-            .and_then(|r| r.parse().ok())
-            .unwrap_or(0);
-        pm.apply_proxy_for_run(run, proxy, check_ticket).await?;
-    }
     Ok(ReadyProfileResult { status, routing })
 }
 
@@ -375,6 +378,8 @@ async fn start_resolved_singbox_profile(
     routing: &config::RoutingOptions,
     source_ref: ProfileRef,
     check_ticket: u64,
+    verify_after_start: bool,
+    tunnel_mode: config::TunnelMode,
 ) -> AppResult<ReadyProfileResult> {
     let config_value = prepare_ready_singbox_config(&profile, routing)
         .map_err(config::preflight::preparation_error)?;
@@ -395,10 +400,13 @@ async fn start_resolved_singbox_profile(
             controller_url: None,
             profile_key: Some(profile.key),
             profile_name: Some(profile.name),
-            diagnostics: Some(ActiveLaunch::unavailable(source)),
+            diagnostics: Some(ActiveLaunch::unavailable(
+                source.with_verify_after_start(verify_after_start),
+            )),
             xray_stats: None,
         },
         check_ticket,
+        managed_proxy(tunnel_mode, &config_value)?,
     )
     .await?;
     Ok(ReadyProfileResult {
@@ -430,7 +438,7 @@ fn create_secure_runtime_dir(path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn write_secure_runtime_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_secure_runtime_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
@@ -509,6 +517,41 @@ fn write_runtime_config(
     Ok(path)
 }
 
+/// Ready bundles retain their own inbound ports. Only use actual loopback
+/// listeners that can serve the system proxy without credentials.
+fn managed_proxy(
+    mode: config::TunnelMode,
+    value: &serde_json::Value,
+) -> AppResult<Option<(String, u16, u16)>> {
+    if !matches!(
+        mode,
+        config::TunnelMode::SystemProxy | config::TunnelMode::Both
+    ) {
+        return Ok(None);
+    }
+    let port = |kind: &str| {
+        value["inbounds"].as_array()?.iter().find_map(|inbound| {
+            if inbound["type"] != kind
+                || inbound["listen"] != "127.0.0.1"
+                || inbound["users"]
+                    .as_array()
+                    .is_some_and(|users| !users.is_empty())
+                || inbound["tls"]["enabled"] == true
+            {
+                return None;
+            }
+            u16::try_from(inbound["listen_port"].as_u64()?)
+                .ok()
+                .filter(|port| *port != 0)
+        })
+    };
+    let (http, socks) = port("mixed")
+        .map(|p| (p, p))
+        .or_else(|| port("http").zip(port("socks")))
+        .ok_or(config::preflight::ProfileCheckIssue::Unsupported)?;
+    Ok(Some(("127.0.0.1".into(), http, socks)))
+}
+
 fn allocate_loopback_port() -> AppResult<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|_| AppError::Spawn("could not allocate local proxy port".into()))?;
@@ -526,6 +569,46 @@ pub struct ManagedLaunchResult {
     pub routing: crate::xray::RoutingApplicability,
 }
 
+fn begin_managed_check(
+    pm: &Arc<ProcessManager>,
+    input: &ManagedLaunchInput,
+) -> AppResult<(crate::recovery::coordinator::ManualRequest, u64)> {
+    let check_owner = || -> AppResult<()> {
+        let run = pm.active_run_id();
+        if (input.expected_idle && run != 0)
+            || input
+                .expected_run_id
+                .as_deref()
+                .is_some_and(|id| run == 0 || id != run.to_string())
+        {
+            return Err(AppError::Validation("profile_source_changed".into()));
+        }
+        if let Some(expected) = &input.expected_session {
+            if pm
+                .diagnostics
+                .snapshot()
+                .session
+                .as_ref()
+                .map(|s| &s.identity)
+                != Some(expected)
+            {
+                return Err(AppError::Validation("profile_source_changed".into()));
+            }
+        }
+        require_revision(
+            input.expected_catalog_epoch.as_deref(),
+            Some(&crate::diagnostics::sources::catalog_epoch().to_string()),
+        )?;
+        Ok(())
+    };
+    // A delayed UI action must not supersede a newer pending start or
+    // rollback. Recheck after ticket issuance to cover a concurrent Stop.
+    check_owner()?;
+    let request = pm.begin_manual_profile_check();
+    check_owner()?;
+    Ok(request)
+}
+
 /// Resolve opaque subscription references, merge them with manual profiles,
 /// and start through the existing sing-box lifecycle.
 #[tauri::command]
@@ -535,26 +618,7 @@ pub async fn start_managed_singbox(
     subscriptions: State<'_, Arc<SubscriptionService>>,
     input: ManagedLaunchInput,
 ) -> AppResult<ManagedLaunchResult> {
-    let (_recovery_request, check_ticket) = pm.begin_manual_profile_check();
-    if input.expected_idle && pm.active_run_id() != 0 {
-        return Err(AppError::Validation("profile_source_changed".into()));
-    }
-    if let Some(expected) = &input.expected_session {
-        if pm
-            .diagnostics
-            .snapshot()
-            .session
-            .as_ref()
-            .map(|s| &s.identity)
-            != Some(expected)
-        {
-            return Err(AppError::Validation("profile_source_changed".into()));
-        }
-    }
-    require_revision(
-        input.expected_catalog_epoch.as_deref(),
-        Some(&crate::diagnostics::sources::catalog_epoch().to_string()),
-    )?;
+    let (_recovery_request, check_ticket) = begin_managed_check(&pm, &input)?;
     if let Some(profile_ref) = input.profile {
         let result = async {
             let profile = subscriptions
@@ -576,6 +640,7 @@ pub async fn start_managed_singbox(
                         child_key: profile_ref.child_key,
                         routing: input.settings.routing,
                         tunnel_mode: Some(input.settings.tunnel_mode),
+                        verify_after_start: Some(input.settings.verify_after_start),
                     },
                     Some(check_ticket),
                 )
@@ -590,8 +655,9 @@ pub async fn start_managed_singbox(
                     Err(error) => Err(error),
                 };
             }
-            let config_value = prepare_ready_singbox_config_with_settings(&profile, &input.settings)
-                .map_err(config::preflight::preparation_error)?;
+            let config_value =
+                prepare_ready_singbox_config_with_settings(&profile, &input.settings)
+                    .map_err(config::preflight::preparation_error)?;
             let source = SessionSource::new(
                 ProfileRef::Ready {
                     subscription_id: profile_ref.subscription_id.clone(),
@@ -620,10 +686,13 @@ pub async fn start_managed_singbox(
                     )),
                     profile_key: Some(profile.key),
                     profile_name: Some(profile.name),
-                    diagnostics: Some(ActiveLaunch::unavailable(source)),
+                    diagnostics: Some(ActiveLaunch::unavailable(
+                        source.with_verify_after_start(input.settings.verify_after_start),
+                    )),
                     xray_stats: None,
                 },
                 check_ticket,
+                managed_proxy(input.settings.tunnel_mode, &config_value)?,
             )
             .await?;
             return Ok(ManagedLaunchResult {
@@ -673,6 +742,12 @@ pub async fn start_managed_singbox(
     };
     outbounds.extend(subscription_outbounds);
     let outbounds = deduplicate_outbounds(outbounds)?;
+    if outbounds
+        .iter()
+        .all(|outbound| matches!(outbound, Outbound::Unsupported { .. }))
+    {
+        return Err(config::preflight::ProfileCheckIssue::Unsupported.into());
+    }
     let value = config::Config::build(&outbounds, &input.settings);
     let path = write_runtime_config(&app, &value)?;
     let controller_url = format!("http://{}", input.settings.clash_api.external_controller);
@@ -734,10 +809,13 @@ pub async fn start_managed_singbox(
             controller_url: Some(controller_url),
             profile_key: None,
             profile_name: None,
-            diagnostics: Some(ActiveLaunch::unavailable(source)),
+            diagnostics: Some(ActiveLaunch::unavailable(
+                source.with_verify_after_start(input.settings.verify_after_start),
+            )),
             xray_stats: None,
         },
         check_ticket,
+        managed_proxy(input.settings.tunnel_mode, &value)?,
     )
     .await?;
     Ok(ManagedLaunchResult {
@@ -1222,13 +1300,8 @@ pub async fn stop_traffic(pm: State<'_, Arc<ProcessManager>>) -> AppResult<()> {
     Ok(())
 }
 
-// --- System proxy (Windows only) -------------------------------------
-//
-// When sing-box runs in system_proxy mode we have to also tell
-// Windows to route HTTP/HTTPS traffic through the local listener,
-// otherwise nothing reaches 127.0.0.1:<port>. These two thin wrappers
-// toggle the WinINET registry value and are invoked from onStart /
-// onStop in App.tsx.
+// Compatibility commands. Managed launches apply their proxy inside the
+// native transaction, and the process lifecycle releases it on exit.
 
 #[tauri::command]
 pub async fn apply_system_proxy(
@@ -1606,6 +1679,7 @@ mod managed_launch_tests {
     #[test]
     fn managed_launch_input_accepts_webview_camel_case_fields() {
         let input: ManagedLaunchInput = serde_json::from_value(json!({
+            "expectedRunId": "123",
             "manualOutbounds": [],
             "subscriptionLinks": [],
             "selectAllSubscriptionLinks": false,
@@ -1613,9 +1687,61 @@ mod managed_launch_tests {
         }))
         .expect("WebView managed-launch payload deserializes");
 
+        assert_eq!(input.expected_run_id.as_deref(), Some("123"));
         assert!(input.manual_outbounds.is_empty());
         assert_eq!(input.subscription_links, Some(Vec::new()));
         assert!(!input.select_all_subscription_links);
+    }
+
+    #[test]
+    fn stale_managed_start_cannot_invalidate_a_newer_pending_request() {
+        let pm = std::sync::Arc::new(crate::process::ProcessManager::new());
+        let current = pm.begin_ready_profile_check();
+        let stale: ManagedLaunchInput = serde_json::from_value(json!({
+            "expectedRunId": "123",
+            "manualOutbounds": [],
+            "subscriptionLinks": [],
+            "selectAllSubscriptionLinks": false,
+            "settings": GeneratorSettings::default(),
+        }))
+        .unwrap();
+        assert!(super::begin_managed_check(&pm, &stale).is_err());
+        assert!(pm.is_ready_profile_check_current(current));
+    }
+
+    #[test]
+    fn only_proxy_modes_request_a_system_proxy() {
+        use crate::config::TunnelMode::*;
+        let mut settings = GeneratorSettings::default();
+        for mode in [Tun, None] {
+            settings.tunnel_mode = mode;
+            let value = crate::config::Config::build(&[], &settings);
+            assert!(super::managed_proxy(mode, &value).unwrap().is_none());
+        }
+        for mode in [Both, SystemProxy] {
+            settings.tunnel_mode = mode;
+            settings.mixed_port = Some(3100);
+            assert_eq!(
+                super::managed_proxy(mode, &crate::config::Config::build(&[], &settings)).unwrap(),
+                Some(("127.0.0.1".into(), 3100, 3100))
+            );
+        }
+    }
+
+    #[test]
+    fn ready_proxy_uses_provider_ports_and_rejects_missing_or_private_listeners() {
+        let mode = crate::config::TunnelMode::SystemProxy;
+        let mut value = json!({"inbounds": [
+            {"type": "http", "listen": "127.0.0.1", "listen_port": 13001},
+            {"type": "socks", "listen": "127.0.0.1", "listen_port": 13002}
+        ]});
+        assert_eq!(
+            super::managed_proxy(mode, &value).unwrap(),
+            Some(("127.0.0.1".into(), 13001, 13002))
+        );
+        value["inbounds"][1]["users"] = json!([{"username":"private"}]);
+        assert!(super::managed_proxy(mode, &value).is_err());
+        assert!(super::managed_proxy(mode, &json!({})).is_err());
     }
 
     #[test]
@@ -1956,6 +2082,7 @@ async fn start_checked_ready_profile(
     pm: &Arc<ProcessManager>,
     mut spec: LaunchSpec,
     check_ticket: u64,
+    proxy: Option<(String, u16, u16)>,
 ) -> AppResult<StatusReport> {
     if !pm.is_ready_profile_check_current(check_ticket) {
         let _ = std::fs::remove_file(&spec.config_path);
@@ -2000,19 +2127,8 @@ async fn start_checked_ready_profile(
     if !pm.is_ready_profile_check_current(check_ticket) {
         return Err(config::preflight::ProfileCheckIssue::Cancelled.into());
     }
-    if pm.is_running().await {
-        pm.stop_after_profile_check(check_ticket).await?;
-    }
-    if let Some(app) = app {
-        cleanup_runtime_configs(app, Some(&spec.config_path));
-    }
-    let result = pm
-        .start_profile_checked_with_app(app, spec, check_ticket)
-        .await;
-    if result.is_err() {
-        pm.reset_after_profile_check(check_ticket).await;
-    }
-    result
+    pm.switch_checked_profile(app, spec, check_ticket, proxy)
+        .await
 }
 
 #[cfg(test)]
@@ -2041,7 +2157,7 @@ mod ready_preflight_tests {
             xray_stats: None,
         };
         let check_ticket = pm.begin_ready_profile_check();
-        let result = start_checked_ready_profile(None, &pm, spec, check_ticket).await;
+        let result = start_checked_ready_profile(None, &pm, spec, check_ticket, None).await;
         let after = pm.snapshot_status().await;
         let still_running = pm.is_running().await;
         pm.terminate_test_child().await;

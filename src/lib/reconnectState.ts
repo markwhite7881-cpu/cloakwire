@@ -1,4 +1,5 @@
-import type { Status } from "./types";
+import type { Status, StatusReport } from "./types";
+import type { SessionIdentity } from "./connectionHealth";
 
 /**
  * Preserve a pending settings-change flag once it has been raised while the
@@ -33,16 +34,12 @@ export function shouldShowReconnectNotice({
   );
 }
 
-/** Ready profiles are checked and replaced atomically by their native start path. */
-export async function reconnectSelectedProfile<T>({
-  readyProfile,
-  stop,
-  start,
-}: {
-  readyProfile: boolean;
-  stop: () => Promise<void>;
-  start: () => Promise<T>;
-}): Promise<T> {
-  if (!readyProfile) await stop();
-  return start();
+/** Bind a managed start to the observed connection even while diagnostics
+ * are unavailable. A later run must never be replaced by a stale click. */
+export function managedStartGuard(status: StatusReport, session?: SessionIdentity | null) {
+  if (status.status !== "running" || !status.run_id) return { expectedIdle: true };
+  return {
+    expectedRunId: status.run_id,
+    expectedSession: session?.run_id === status.run_id ? session : undefined,
+  };
 }

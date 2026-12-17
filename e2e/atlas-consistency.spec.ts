@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"] as const) {
     };
     const panel = page.locator(mobile ? "#atlas-android-connection" : "main");
     const switches = panel.getByRole("switch");
-    await expect(switches).toHaveCount(mobile ? 3 : 2);
+    await expect(switches).toHaveCount(3);
     await expect(switches.first()).toBeVisible();
     const sizes = await switches.evaluateAll(nodes => nodes.map(input => {
       const track = input.nextElementSibling as HTMLElement;

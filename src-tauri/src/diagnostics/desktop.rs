@@ -310,16 +310,40 @@ impl DesktopProbe {
 /// An unrelated permissive local proxy must never produce a successful probe.
 /// The authenticated client subsequently has to pass with a fresh random secret.
 pub(crate) async fn requires_proxy_auth(port: u16) -> bool {
-    timeout(Duration::from_millis(350),async {
-        let mut stream=TcpStream::connect(("127.0.0.1",port)).await.ok()?;
+    timeout(Duration::from_millis(350), async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
         stream.write_all(b"CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\nConnection: close\r\n\r\n").await.ok()?;
-        let mut head=Vec::new();let mut byte=[0u8;1];
-        while head.len()<256 {
-            if stream.read(&mut byte).await.ok()?==0{return None;}
-            head.push(byte[0]);if head.ends_with(b"\r\n"){break;}
+        // Drain the headers before closing. Dropping a socket with an unread
+        // response can reset a successful local exchange on Windows.
+        let mut response = [0u8; 8192];
+        let mut used = 0;
+        loop {
+            let count = stream.read(&mut response[used..4096]).await.ok()?;
+            if count == 0 {
+                return None;
+            }
+            used += count;
+            if response[..used].windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
         }
-        let line=std::str::from_utf8(&head).ok()?;
-        let fields:Vec<_>=line.split_whitespace().collect();
-        Some(fields.len()>=2&&matches!(fields[0],"HTTP/1.0"|"HTTP/1.1")&&fields[1]=="407")
-    }).await.ok().flatten().unwrap_or(false)
+        let _ = stream.shutdown().await;
+        let _ = timeout(Duration::from_millis(20), async {
+            while used < response.len() {
+                let count = stream.read(&mut response[used..]).await?;
+                if count == 0 {
+                    break;
+                }
+                used += count;
+            }
+            Ok::<_, std::io::Error>(())
+        }).await;
+        let head = response[..used].split(|b| *b == b'\n').next()?;
+        let mut fields = std::str::from_utf8(head).ok()?.split_whitespace();
+        Some(matches!(fields.next(), Some("HTTP/1.0" | "HTTP/1.1")) && fields.next() == Some("407"))
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }

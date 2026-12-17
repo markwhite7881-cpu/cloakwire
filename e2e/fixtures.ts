@@ -1,7 +1,7 @@
 import {expect,type Page,type TestInfo} from "playwright/test";
 export const v1="singbox-client.manual-profiles.v1",v2="singbox-client.manual-profiles.v2";
 export const settingsKey="singbox-client.settings.v2";
-export async function openFixture(page:Page,testInfo:TestInfo,options:{fixturePingMs?:number;serverNames?:string[];preparationFailure?:"generate"|"permission";recoveryEnabled?:boolean;recoveryPhase?:string;recoveryIssue?:string;recoveryError?:boolean;mobileLifecycle?:boolean;profileProbe?:boolean;staleProbe?:boolean;revisionDelay?:number;subscription?:boolean;boundSource?:boolean;startError?:boolean;health?:"healthy"|"checking"|"unavailable"|"reality";parseFailure?:boolean;running?:boolean;selectedFirst?:boolean;tab?:string;customRouting?:boolean;single?:boolean;locale?:string;theme?:string;accent?:string}={}){
+export async function openFixture(page:Page,testInfo:TestInfo,options:{fixturePingMs?:number;serverNames?:string[];preparationFailure?:"generate"|"permission";recoveryEnabled?:boolean;recoveryPhase?:string;recoveryIssue?:string;recoveryError?:boolean;mobileLifecycle?:boolean;profileProbe?:boolean;staleProbe?:boolean;revisionDelay?:number;subscription?:boolean;subscriptionLink?:boolean;boundSource?:boolean;startError?:boolean;health?:"healthy"|"checking"|"unavailable"|"reality";parseFailure?:boolean;running?:boolean;selectedFirst?:boolean;tab?:string;customRouting?:boolean;single?:boolean;locale?:string;theme?:string;accent?:string}={}){
   const mobile=testInfo.project.name==="mobile";
   const errors:string[]=[];page.on("pageerror",error=>errors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")errors.push(message.text());});
@@ -21,8 +21,13 @@ export async function openFixture(page:Page,testInfo:TestInfo,options:{fixturePi
     }
     const w=window as any;w.nativeCalls=[];w.nativeRequests=[];
     w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
-    w.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},invoke:async(cmd:string,args:any={})=>{
+    const callbacks: Function[] = [];
+    w.__TAURI_INTERNALS__={transformCallback:(handler:Function)=>callbacks.push(handler),unregisterCallback:()=>{},invoke:async(cmd:string,args:any={})=>{
       w.nativeCalls.push(cmd);w.nativeRequests.push({cmd,args});
+      if(cmd==="plugin:event|listen" && args.event==="tray:toggle-connect"){
+        w.toggleTray = callbacks[args.handler-1];
+        return args.handler;
+      }
       if(cmd==="set_recovery_enabled"||cmd==="plugin:vpn|setRecoveryEnabled"){
         if(options.recoveryError&&args.enabled)throw "recovery_setting_failed";
         w.recoveryEnabled=args.enabled;return null;
@@ -77,7 +82,9 @@ export async function openFixture(page:Page,testInfo:TestInfo,options:{fixturePi
       if(cmd==="list_processes")return [{pid:123,name:"fixture.exe"}];
       if(cmd==="plugin:vpn|listApps")return [{packageName:"fixture.app",label:"Fixture app"}];
       const sub=()=>({id:"sub-a",name:"Provider A",kind:"singbox_bundle",engine:"singbox",interval_minutes:60,active_child_key:"child-0",children:[{key:"child-0",name:w.subChanged?"Updated server A":"Ready server A",engine:"singbox",source_revision:(w.subChanged?"b":"a").repeat(64)}],metadata:{},last_success_at:new Date().toISOString(),server_count:1});
-      if(cmd==="list_subscriptions")return {subscriptions:options.subscription?[sub()]:[],link_outbounds:[]};
+      if(cmd==="list_subscriptions")return {subscriptions:options.subscription?[sub()]:[],link_outbounds:options.subscriptionLink?[{
+        subscription_id:"sub-a",links:[{key:"link-0",label:"Link server A",protocol:"vless",source_revision:"c".repeat(64)}],
+      }]:[]};
       if(cmd==="refresh_subscription"){w.refreshCount=(w.refreshCount??0)+1;if(w.refreshCount>1)w.subChanged=true;return {subscription:sub(),changed:!!w.subChanged};}
       if(cmd==="set_active_child"||cmd==="select_subscription_child")return sub();
       if(cmd==="get_active_child_config")return {engine:"singbox",child_key:"child-0",child_name:sub().children[0].name,source_revision:sub().children[0].source_revision,config:"{}"};

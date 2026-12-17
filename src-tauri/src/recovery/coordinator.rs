@@ -243,6 +243,27 @@ impl RecoveryCoordinator {
         s.issue = Some("unsupported_probe");
         self.candidate.invalidate();
     }
+    /// Only the last accepted run is eligible for rollback. The caller holds
+    /// the lifecycle permit, so the proxy and auxiliary child cannot change.
+    /// Automatic recovery may be disabled or suspended by a manual request.
+    pub(crate) fn snapshot_for_switch(&self, run: u64) -> Option<Snapshot> {
+        let s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        s.intent
+            .accepted
+            .as_ref()
+            .filter(|(id, _)| *id == run)
+            .map(|(_, snapshot)| snapshot.clone())
+    }
+
+    /// Retire the stopped run without invalidating the pending manual ticket.
+    pub(crate) fn retire_switched_run(&self, run: u64) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if s.intent.accepted.as_ref().is_some_and(|(id, _)| *id == run) {
+            s.intent.accepted = None;
+            s.dead_proven = None;
+        }
+    }
+
     pub fn capture_auxiliary(&self, run: u64, auxiliary: Auxiliary) {
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if let Some((owned, snapshot)) = s.intent.accepted.as_mut() {

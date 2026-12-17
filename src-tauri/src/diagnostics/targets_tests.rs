@@ -94,3 +94,31 @@ async fn primary_requires_204_and_fallback_body_is_capped() {
         .is_ok());
     assert_eq!(requests.await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn transient_target_failure_retries_once_through_the_same_proxy() {
+    let unavailable = "HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let success = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+    let (port, requests) = proxy(vec![unavailable, unavailable, success]).await;
+    let client = ProbeClient::new(port, "fixture").unwrap();
+    let targets = TargetSet::fixture("http://fixture.invalid/a", "http://fixture.invalid/b");
+    assert!(client.check(&targets).await.is_ok());
+    let requests = requests.await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].starts_with("GET http://fixture.invalid/a "));
+}
+
+#[tokio::test]
+async fn silent_tunnel_reports_failure_before_the_recovery_guard() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let client = ProbeClient::new(port, "fixture").unwrap();
+    let targets = TargetSet::fixture("http://fixture.invalid/a", "http://fixture.invalid/b");
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), client.check(&targets))
+        .await
+        .expect("the recovery guard must not cancel the health result");
+    assert!(matches!(
+        result,
+        Err(super::types::HealthIssue::ProbeTargetUnavailable)
+    ));
+}

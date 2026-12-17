@@ -66,6 +66,9 @@ impl SessionDiagnostics {
         *state = ActiveState {
             run,
             session: Some(launch.source.accepted(&run.to_string(), engine)),
+            // Skip just the initial probe. Manual retries, hourly checks and
+            // session identity are independent of this preference.
+            last_probe: (!launch.source.verify_after_start).then(tokio::time::Instant::now),
             wiring: launch.wiring,
             ..ActiveState::default()
         };

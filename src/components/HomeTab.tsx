@@ -46,6 +46,7 @@ export interface HomeTabProps {
   diagnostics?: DesktopHealthSnapshot|null;
   statusLabel: Status;
   busy: boolean;
+  canInterrupt?: boolean;
   error: string | null;
   onDismissError?: () => void;
   canStart: boolean;
@@ -83,6 +84,7 @@ export function HomeTab({
   diagnostics=null,
   statusLabel,
   busy,
+  canInterrupt = false,
   error,
   onDismissError,
   canStart,
@@ -110,9 +112,10 @@ export function HomeTab({
   const handleModeChange = async (newMode: TunnelMode) => {
     if (newMode === currentMode || !settings) return;
     const next = { ...settings, tunnel_mode: newMode };
-    onSettingsChange?.(next);
     if (statusLabel === "running" && onReconnect) {
       await onReconnect(next);
+    } else {
+      onSettingsChange?.(next);
     }
   };
 
@@ -224,10 +227,10 @@ export function HomeTab({
         <AtlasGlobe countries={countries} country={country} running={isRunning} bytesPerSecond={(current?.down_bps??0)+(current?.up_bps??0)}/>
         <div className="space-y-2 min-w-0">
           <h2 className="text-xl font-semibold" aria-hidden={!isRunning} style={{visibility: isRunning ? "visible" : "hidden"}}>{country ? regionNames.of(country) : t("atlas.unknown")}</h2>
-          <ServerPicker profiles={profiles} selectedIndex={selectedIndex} latencyByTag={latency.byTag}
+          <ServerPicker disabled={busy || isTransition} profiles={profiles} selectedIndex={selectedIndex} latencyByTag={latency.byTag}
             readyProfileMetadata={readyProfileMetadata} subscriptionNames={subscriptionNames} geoipByIp={geoipByIp} onSelect={onSelect}/>
           <ConnectionControl running={isRunning} transition={isTransition}
-            duration={sessionTimer.formatted} disabled={busy || isTransition || (!isRunning && !canStart)}
+            duration={sessionTimer.formatted} disabled={(busy && !canInterrupt) || isTransition || (!isRunning && !canStart)}
             onToggle={isRunning ? onDisconnect : onConnect} />
           <div className="atlas-mode-selector atlas-home-modes">
             <button aria-pressed={currentMode === "tun"}
@@ -566,6 +569,7 @@ function GroupedHomeProfileRows({
  * Click → menu with the full list; click outside → closes.
  */
 function ServerPicker({
+  disabled,
   profiles,
   selectedIndex,
   latencyByTag,
@@ -580,6 +584,7 @@ function ServerPicker({
   readyProfileMetadata: ReadonlyMap<string, HomeProfileMetadata>;
   subscriptionNames: ReadonlyMap<string, string>;
   geoipByIp: Record<string, string>;
+  disabled: boolean;
   onSelect: (i: number) => void;
 }) {
   const { t } = useI18n();
@@ -621,7 +626,7 @@ function ServerPicker({
           setOpen((value) => !value);
         }}
         onMouseDown={(e) => e.stopPropagation()}
-        disabled={profiles.length === 0}
+        disabled={disabled || profiles.length === 0}
         className="atlas-server-trigger"
       >
         <FlagIcon code={selectedFlag.code} size={16} className="shrink-0" />

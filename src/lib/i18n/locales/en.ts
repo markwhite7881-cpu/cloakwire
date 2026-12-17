@@ -354,6 +354,8 @@ export const en = {
     resetBtn: "Reset",
     resetTooltip: "Reset all settings (tunnel mode, routing, DNS, port) to defaults",
     tunnelMode: "Tunnel",
+    verifyAfterStart: "Check the connection after starting",
+    verifyAfterStartHint: "A failed check leaves the VPN running. You can still check the connection manually or on schedule.",
     tunHint: "System-wide (admin + Wintun)",
     systemProxyHint: "HTTP/SOCKS system proxy",
     bothHint: "TUN + local proxy",

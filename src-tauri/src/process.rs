@@ -26,8 +26,10 @@ use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 #[cfg(test)]
 use tokio::task::JoinHandle;
 
+use crate::config::preflight::{ConfigLease, ProfileCheckIssue};
 use crate::engine::{EngineKind, LaunchSpec};
 use crate::error::{AppError, AppResult};
+use crate::recovery::coordinator::{Acceptance, Snapshot};
 use crate::traffic::TrafficStream;
 use crate::xray::stats::{XrayStatsSpec, XrayStatsStream};
 
@@ -59,6 +61,32 @@ pub enum Status {
     Running,
     Crashed,
     Stopping,
+}
+
+/// Why the engine is being stopped. The reason is written to the system
+/// log: a tunnel that disappears on its own cannot be attributed to
+/// anything else after the fact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopReason {
+    /// The user asked to disconnect.
+    User,
+    /// Another profile is started in place of the current one.
+    ProfileSwitch,
+    /// The replacement launch failed or was cancelled.
+    StartFailed,
+    /// The native recovery subsystem is restarting the engine.
+    Recovery,
+}
+
+impl StopReason {
+    pub fn label(self) -> &'static str {
+        match self {
+            StopReason::User => "requested by user",
+            StopReason::ProfileSwitch => "profile switch",
+            StopReason::StartFailed => "start failed",
+            StopReason::Recovery => "recovery restart",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,6 +226,8 @@ pub struct ProcessManager {
     stdio_readers: Mutex<Vec<JoinHandle<()>>>,
     /// Configured Kill Switch behavior.
     kill_switch_mode: Mutex<crate::config::KillSwitchMode>,
+    #[cfg(test)]
+    proxy_attempts: Mutex<Vec<(String, u16, u16)>>,
 }
 
 impl Default for ProcessManager {
@@ -236,6 +266,8 @@ impl ProcessManager {
             #[cfg(test)]
             stdio_readers: Mutex::new(Vec::new()),
             kill_switch_mode: Mutex::new(crate::config::KillSwitchMode::Off),
+            #[cfg(test)]
+            proxy_attempts: Mutex::new(Vec::new()),
         }
     }
 }
@@ -307,6 +339,10 @@ impl ProcessManager {
         if self.status.lock().await.status != Status::Running {
             return false;
         }
+        self.owned_child_alive(run_id).await
+    }
+
+    async fn owned_child_alive(&self, run_id: u64) -> bool {
         let mut slot = self.child.lock().await;
         slot.as_mut()
             .is_some_and(|slot| slot.run_id == run_id && matches!(slot.child.try_wait(), Ok(None)))
@@ -322,6 +358,7 @@ impl ProcessManager {
         args: Vec<OsString>,
         env: Vec<(String, String)>,
     ) -> AppResult<()> {
+        let _transition = self.acquire_transition().await;
         self.start_aux_child_inner(run_id, binary, args, env, false)
             .await
     }
@@ -507,7 +544,7 @@ impl ProcessManager {
         spec: LaunchSpec,
     ) -> AppResult<StatusReport> {
         let ticket = self.begin_ready_profile_check();
-        self.start_spec_with_check(app, spec, Some(ticket), None)
+        self.start_spec_with_check(app, spec, Acceptance::Manual(ticket), None, None)
             .await
     }
 
@@ -517,28 +554,91 @@ impl ProcessManager {
         spec: LaunchSpec,
         ticket: u64,
     ) -> AppResult<StatusReport> {
-        self.start_spec_with_check(app, spec, Some(ticket), None)
+        self.start_spec_with_check(app, spec, Acceptance::Manual(ticket), None, None)
             .await
+    }
+
+    /// The replacement and its rollback share one original ticket. Stop,
+    /// Reset and later selections invalidate both, even during startup I/O.
+    pub(crate) async fn switch_checked_profile(
+        self: &Arc<Self>,
+        app: Option<&AppHandle>,
+        spec: LaunchSpec,
+        ticket: u64,
+        proxy: Option<(String, u16, u16)>,
+    ) -> AppResult<StatusReport> {
+        if proxy
+            .as_ref()
+            .is_some_and(|(host, http, socks)| host.is_empty() || *http == 0 || *socks == 0)
+        {
+            return Err(ProfileCheckIssue::Invalid.into());
+        }
+        let previous = {
+            let _transition = self.acquire_transition().await;
+            if !self.is_ready_profile_check_current(ticket) {
+                return Err(ProfileCheckIssue::Cancelled.into());
+            }
+            let run = self.active_run_id();
+            if self.is_running().await {
+                let snapshot = self.recovery.snapshot_for_switch(run);
+                self.stop_with_check_locked(Some(ticket), StopReason::ProfileSwitch)
+                    .await?;
+                self.recovery.retire_switched_run(run);
+                snapshot
+            } else {
+                None
+            }
+        };
+        if let Some(app) = app {
+            crate::commands::cleanup_runtime_configs(app, Some(&spec.config_path));
+        }
+        let result = self
+            .start_spec_with_check(app, spec, Acceptance::Manual(ticket), None, proxy)
+            .await;
+        if result.is_err() && self.is_ready_profile_check_current(ticket) {
+            if let Some(previous) = previous {
+                let restored = self
+                    .start_spec_with_check(
+                        app,
+                        previous.spec.clone(),
+                        Acceptance::Manual(ticket),
+                        Some(previous),
+                        None,
+                    )
+                    .await;
+                if self.is_ready_profile_check_current(ticket) {
+                    let message = if restored.is_ok() {
+                        "previous connection restored after a failed profile switch"
+                    } else {
+                        "could not restore the previous connection after a failed profile switch"
+                    };
+                    self.push_log(LogStream::System, message).await;
+                }
+            }
+        }
+        // The requested profile still failed. The UI refreshes live state.
+        result
     }
 
     async fn start_spec_with_check(
         self: &Arc<Self>,
         app: Option<&AppHandle>,
         mut spec: LaunchSpec,
-        ticket: Option<u64>,
-        recovery: Option<(
-            crate::recovery::intent::Token,
-            crate::recovery::coordinator::Snapshot,
-        )>,
+        proof: Acceptance,
+        replay: Option<Snapshot>,
+        proxy: Option<(String, u16, u16)>,
     ) -> AppResult<StatusReport> {
         let mut _clash_transition = self.acquire_transition().await;
-        if ticket.is_some_and(|ticket| !self.is_ready_profile_check_current(ticket)) {
-            return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
-        }
-        if let Some((token, snapshot)) = &recovery {
-            if !self.recovery.current(*token) {
-                return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
+        let (startup_epoch, recovery) = match proof {
+            Acceptance::Manual(ticket) if self.is_ready_profile_check_current(ticket) => {
+                (ticket, None)
             }
+            Acceptance::Recovery(token) if self.recovery.current(token) => {
+                (self.ready_check_epoch.load(Ordering::Acquire), Some(token))
+            }
+            _ => return Err(ProfileCheckIssue::Cancelled.into()),
+        };
+        if let (Some(token), Some(snapshot)) = (&recovery, &replay) {
             // Background recovery must never request elevation. The ordinary
             // lifecycle below retains all existing process/proxy/cleanup policy.
             if crate::platform::macos::config_requires_tun(&spec.config_path)
@@ -560,18 +660,36 @@ impl ProcessManager {
             }
             self.recovery.mark_restarting(*token);
             if self.child.lock().await.is_some() {
-                self.stop_with_check_locked(None).await?;
+                self.stop_with_check_locked(None, StopReason::Recovery)
+                    .await?;
             }
             if !self.recovery.current(*token) {
                 return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
             }
-            std::fs::write(&spec.config_path, snapshot.config.as_slice()).map_err(AppError::Io)?;
+        }
+        // Do not write to any config until this request owns an idle slot.
+        // Leases also protect the files during the optional listener wait.
+        let mut _leases = Vec::new();
+        if let Some(snapshot) = &replay {
+            if self.active_run_id() != 0
+                || self.is_running().await
+                || !self.is_launch_check_current(startup_epoch, recovery.is_some())
+                || recovery.is_some_and(|token| !self.recovery.current(token))
+            {
+                return Err(ProfileCheckIssue::Cancelled.into());
+            }
+            _leases.push(ConfigLease::new(spec.config_path.clone()));
+            restore_config(
+                &spec.config_path,
+                &snapshot.config,
+                spec.diagnostics.is_some(),
+            )?;
             if let Some((path, bytes)) = snapshot.auxiliary.as_ref().and_then(|a| a.config.as_ref())
             {
-                std::fs::write(path, bytes.as_slice()).map_err(AppError::Io)?;
+                _leases.push(ConfigLease::new(path.clone()));
+                restore_config(path, bytes, true)?;
             }
         }
-        let startup_epoch = self.ready_check_epoch.load(Ordering::Acquire);
         {
             let mut status = self.status.lock().await;
             if matches!(
@@ -592,7 +710,7 @@ impl ProcessManager {
         self.push_log(LogStream::System, label).await;
         if spec.engine == EngineKind::Singbox {
             if let Err(message) =
-                check_tun_capabilities(&spec.binary, &spec.config_path, recovery.is_none()).await
+                check_tun_capabilities(&spec.binary, &spec.config_path, replay.is_none()).await
             {
                 self.abort_start(run_id).await;
                 self.push_log(
@@ -608,7 +726,7 @@ impl ProcessManager {
             .as_ref()
             .and_then(|d| d.wiring.as_ref())
             .map(|w| w.port);
-        let mut startup_guard = optional_port.map(|_| {
+        let mut startup_guard = spec.diagnostics.as_ref().map(|_| {
             self.pending_diagnostic_start
                 .store(run_id, Ordering::Release);
             PendingDiagnosticStart {
@@ -620,18 +738,19 @@ impl ProcessManager {
         if !self.is_launch_check_current(startup_epoch, recovery.is_some())
             || recovery
                 .as_ref()
-                .is_some_and(|(token, _)| !self.recovery.current(*token))
+                .is_some_and(|token| !self.recovery.current(*token))
         {
             self.abort_start(run_id).await;
             return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
         }
-        if let Some((token, _)) = &recovery {
+        if let Some(token) = &recovery {
             if !self.recovery.physical_matches(*token, false).await {
                 self.abort_start(run_id).await;
                 return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
             }
         }
         self.spawn_main_child(&spec, run_id).await?;
+        let mut spawned = tokio::time::Instant::now();
         if let Some(port) = optional_port {
             // Readiness is outside the transition gate: Stop/new-start wins.
             drop(_clash_transition);
@@ -643,7 +762,7 @@ impl ProcessManager {
                 || !self.is_launch_check_current(startup_epoch, recovery.is_some())
                 || recovery
                     .as_ref()
-                    .is_some_and(|(token, _)| !self.recovery.current(*token))
+                    .is_some_and(|token| !self.recovery.current(*token))
             {
                 self.discard_starting_child(run_id).await?;
                 return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
@@ -671,14 +790,87 @@ impl ProcessManager {
                     finished: false,
                 });
                 self.spawn_main_child(&spec, run_id).await?;
+                spawned = tokio::time::Instant::now();
+            }
+        }
+        // Spawn success alone cannot establish that the core opened its
+        // inbounds. Catch immediate startup exits (including the no-probe
+        // fallback) before accepting the new run or changing system proxy.
+        if spec.diagnostics.is_some() {
+            drop(_clash_transition);
+            tokio::time::sleep_until(spawned + Duration::from_millis(350)).await;
+            _clash_transition = self.acquire_transition().await;
+            if self.active_run_id() != run_id {
+                return Err(ProfileCheckIssue::Cancelled.into());
+            }
+            if !self.owned_child_alive(run_id).await {
+                self.discard_starting_child(run_id).await?;
+                return Err(ProfileCheckIssue::Failed.into());
             }
         }
         if !self.is_launch_check_current(startup_epoch, recovery.is_some())
             || recovery
                 .as_ref()
-                .is_some_and(|(token, _)| !self.recovery.current(*token))
+                .is_some_and(|token| !self.recovery.current(*token))
         {
             self.discard_starting_child(run_id).await?;
+            return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
+        }
+        if let Some(snapshot) = &replay {
+            if let Some(auxiliary) = &snapshot.auxiliary {
+                if let Err(error) = self
+                    .start_aux_child_inner(
+                        run_id,
+                        auxiliary.binary.clone(),
+                        auxiliary.args.clone(),
+                        auxiliary.env.clone(),
+                        true,
+                    )
+                    .await
+                {
+                    let _ = self
+                        .stop_with_check_locked(None, StopReason::StartFailed)
+                        .await;
+                    return Err(error);
+                }
+            }
+        }
+        if !self.is_launch_check_current(startup_epoch, recovery.is_some())
+            || recovery.is_some_and(|token| !self.recovery.current(token))
+        {
+            let _ = self
+                .stop_with_check_locked(None, StopReason::StartFailed)
+                .await;
+            return Err(ProfileCheckIssue::Cancelled.into());
+        }
+        // Required system integration is part of startup. A failed proxy
+        // write must not consume the ticket or replace the accepted session.
+        let proxy = proxy.or_else(|| replay.as_ref().and_then(|old| old.proxy.clone()));
+        if let Some(ref proxy) = proxy {
+            if let Err(error) = self.apply_launch_proxy(proxy).await {
+                let _ = self
+                    .stop_with_check_locked(None, StopReason::StartFailed)
+                    .await;
+                return Err(error);
+            }
+        }
+        let mut captured = Snapshot::capture(&spec);
+        if let Some(snapshot) = &mut captured {
+            snapshot.proxy = proxy;
+            snapshot.auxiliary = replay.and_then(|old| old.auxiliary);
+        }
+        // Applying proxy settings can block on multiple network services.
+        // Never commit a core that exited while the watcher was suspended.
+        if spec.diagnostics.is_some() && !self.owned_child_alive(run_id).await {
+            let _ = self
+                .stop_with_check_locked(None, StopReason::StartFailed)
+                .await;
+            return Err(ProfileCheckIssue::Failed.into());
+        }
+        if !self.recovery.accept_checked(run_id, captured, proof) {
+            let _ = self
+                .stop_with_check_locked(None, StopReason::StartFailed)
+                .await;
             return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
         }
         let mut status = self.status.lock().await;
@@ -690,58 +882,6 @@ impl ProcessManager {
         }
         if app.is_some() {
             self.diagnostics.spawn_monitor(Arc::downgrade(self), run_id);
-        }
-        if let Some((token, snapshot)) = &recovery {
-            if let Some(auxiliary) = &snapshot.auxiliary {
-                if !self.recovery.current(*token) {
-                    self.discard_starting_child(run_id).await?;
-                    return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
-                }
-                if let Err(error) = self
-                    .start_aux_child_inner(
-                        run_id,
-                        auxiliary.binary.clone(),
-                        auxiliary.args.clone(),
-                        auxiliary.env.clone(),
-                        true,
-                    )
-                    .await
-                {
-                    let _ = self.stop_with_check_locked(None).await;
-                    return Err(error);
-                }
-            }
-        }
-        if recovery
-            .as_ref()
-            .is_some_and(|(token, _)| !self.recovery.current(*token))
-        {
-            let _ = self.stop_with_check_locked(None).await;
-            return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
-        }
-        if let Some((_, snapshot)) = &recovery {
-            if let Some((host, http, socks)) = &snapshot.proxy {
-                if let Err(error) = apply_system_proxy_with_socks(host, *http, *socks) {
-                    let _ = self.stop_with_check_locked(None).await;
-                    return Err(error);
-                }
-            }
-        }
-        let mut captured = crate::recovery::coordinator::Snapshot::capture(&spec);
-        if let (Some(snapshot), Some((_, old))) = (&mut captured, &recovery) {
-            snapshot.proxy = old.proxy.clone();
-            snapshot.auxiliary = old.auxiliary.clone();
-        }
-        let proof = if let Some((token, _)) = &recovery {
-            crate::recovery::coordinator::Acceptance::Recovery(*token)
-        } else {
-            crate::recovery::coordinator::Acceptance::Manual(
-                ticket.expect("manual launch owns a ready-check ticket"),
-            )
-        };
-        if !self.recovery.accept_checked(run_id, captured, proof) {
-            let _ = self.stop_with_check_locked(None).await;
-            return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
         }
         if spec.engine == EngineKind::Xray {
             if let Some(stats_spec) = spec.xray_stats {
@@ -780,22 +920,22 @@ impl ProcessManager {
         Ok(report)
     }
 
-    pub(crate) async fn apply_proxy_for_run(
-        self: &Arc<Self>,
-        run: u64,
-        proxy: (String, u16, u16),
-        ticket: u64,
-    ) -> AppResult<()> {
-        let _transition = self.acquire_transition().await;
-        if self.active_run_id() != run || !self.is_ready_profile_check_current(ticket) {
-            return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
+    async fn apply_launch_proxy(&self, proxy: &(String, u16, u16)) -> AppResult<()> {
+        #[cfg(not(test))]
+        return apply_system_proxy_with_socks(&proxy.0, proxy.1, proxy.2);
+        // Lifecycle tests must never touch a real system proxy.
+        #[cfg(test)]
+        {
+            self.proxy_attempts.lock().await.push(proxy.clone());
+            if proxy.0 == "exit.invalid" {
+                let mut slot = self.child.lock().await;
+                slot.as_mut().unwrap().child.kill().await.unwrap();
+            }
+            if proxy.0 == "fail.invalid" {
+                return Err(AppError::Unsupported("test proxy rejected".into()));
+            }
+            Ok(())
         }
-        if let Err(error) = apply_system_proxy_with_socks(&proxy.0, proxy.1, proxy.2) {
-            let _ = self.stop_with_check_locked(None).await;
-            return Err(error);
-        }
-        self.recovery.capture_proxy(run, Some(proxy));
-        Ok(())
     }
 
     pub(crate) async fn restart_recovery(
@@ -804,8 +944,14 @@ impl ProcessManager {
         token: crate::recovery::intent::Token,
         snapshot: crate::recovery::coordinator::Snapshot,
     ) -> AppResult<StatusReport> {
-        self.start_spec_with_check(app, snapshot.spec.clone(), None, Some((token, snapshot)))
-            .await
+        self.start_spec_with_check(
+            app,
+            snapshot.spec.clone(),
+            Acceptance::Recovery(token),
+            Some(snapshot),
+            None,
+        )
+        .await
     }
 
     pub(crate) async fn recovery_engine_dead(&self, run: u64) -> bool {
@@ -1010,24 +1156,13 @@ impl ProcessManager {
         if self.ready_check_epoch.load(Ordering::Acquire) != epoch {
             return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
         }
-        self.stop_with_check_locked(None).await
-    }
-
-    pub async fn stop_after_profile_check(
-        self: &Arc<Self>,
-        ticket: u64,
-    ) -> AppResult<StatusReport> {
-        self.stop_with_check(Some(ticket)).await
-    }
-
-    async fn stop_with_check(self: &Arc<Self>, ticket: Option<u64>) -> AppResult<StatusReport> {
-        let _clash_transition = self.acquire_transition().await;
-        self.stop_with_check_locked(ticket).await
+        self.stop_with_check_locked(None, StopReason::User).await
     }
 
     async fn stop_with_check_locked(
         self: &Arc<Self>,
         ticket: Option<u64>,
+        reason: StopReason,
     ) -> AppResult<StatusReport> {
         if ticket.is_some_and(|ticket| !self.is_ready_profile_check_current(ticket)) {
             return Err(crate::config::preflight::ProfileCheckIssue::Cancelled.into());
@@ -1047,7 +1182,10 @@ impl ProcessManager {
             Some(EngineKind::Xray) => "stopping Xray",
             _ => "stopping sing-box",
         };
-        self.push_log(LogStream::System, label).await;
+        // The reason makes a tunnel that disappears on its own
+        // attributable after the fact.
+        self.push_log(LogStream::System, format!("{label} ({})", reason.label()))
+            .await;
 
         if engine == Some(EngineKind::Xray) {
             self.stop_xray_telemetry().await;
@@ -1538,6 +1676,24 @@ impl ProcessManager {
     }
 }
 
+/// Replay private runtime copies atomically. Never overwrite an edited
+/// user-supplied config, including on background recovery.
+fn restore_config(path: &Path, bytes: &[u8], managed: bool) -> AppResult<()> {
+    if !managed {
+        if std::fs::read(path)?.as_slice() != bytes {
+            return Err(ProfileCheckIssue::Invalid.into());
+        }
+        return Ok(());
+    }
+    let temp = path.with_extension(uuid::Uuid::new_v4().to_string());
+    let write = crate::commands::write_secure_runtime_file(&temp, bytes)
+        .and_then(|_| std::fs::rename(&temp, path));
+    if write.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    write.map_err(AppError::Io)
+}
+
 fn frontend_log_line(engine: EngineKind, line: &str) -> Option<String> {
     (engine == EngineKind::Singbox).then(|| line.to_owned())
 }
@@ -1621,7 +1777,8 @@ pub fn apply_system_proxy(host: &str, port: u16) -> AppResult<()> {
 
 #[cfg(windows)]
 pub fn apply_system_proxy_with_socks(host: &str, http_port: u16, socks_port: u16) -> AppResult<()> {
-    let server = format!("http={host}:{http_port};https={host}:{http_port};socks={host}:{socks_port}");
+    let server =
+        format!("http={host}:{http_port};https={host}:{http_port};socks={host}:{socks_port}");
     if crate::windows_proxy::apply(&server)? {
         notify_wininet_proxy_change();
     }
@@ -1676,9 +1833,12 @@ pub fn clear_system_proxy() -> AppResult<()> {
 
 #[cfg(windows)]
 fn configured_tun_interface(json: &serde_json::Value) -> Option<&str> {
-    json["inbounds"].as_array()?.iter()
+    json["inbounds"]
+        .as_array()?
+        .iter()
         .find(|inbound| inbound["type"] == "tun")?["interface_name"]
-        .as_str().filter(|name| !name.trim().is_empty())
+        .as_str()
+        .filter(|name| !name.trim().is_empty())
 }
 
 /// Read the sing-box config we just wrote, find the TUN interface
@@ -1897,7 +2057,7 @@ mod engine_runtime_tests {
     use std::ffi::OsString;
 
     #[cfg(windows)]
-    fn test_sleep_command() -> (PathBuf, Vec<OsString>) {
+    pub(super) fn test_sleep_command() -> (PathBuf, Vec<OsString>) {
         (
             PathBuf::from("powershell.exe"),
             vec![
@@ -1910,7 +2070,7 @@ mod engine_runtime_tests {
     }
 
     #[cfg(not(windows))]
-    fn test_sleep_command() -> (PathBuf, Vec<OsString>) {
+    pub(super) fn test_sleep_command() -> (PathBuf, Vec<OsString>) {
         (
             PathBuf::from("/bin/sh"),
             vec![OsString::from("-c"), OsString::from("sleep 60")],
@@ -1945,7 +2105,7 @@ mod engine_runtime_tests {
         )
     }
 
-    fn test_xray_spec() -> LaunchSpec {
+    pub(super) fn test_xray_spec() -> LaunchSpec {
         let (binary, args) = test_sleep_command();
         LaunchSpec {
             engine: EngineKind::Xray,
@@ -2113,9 +2273,20 @@ mod engine_runtime_tests {
     #[test]
     fn proxy_only_or_unnamed_tun_cannot_select_another_apps_dns_adapter() {
         use serde_json::json;
-        assert_eq!(configured_tun_interface(&json!({"inbounds":[{"type":"mixed"}]})), None);
-        assert_eq!(configured_tun_interface(&json!({"inbounds":[{"type":"tun"}]})), None);
-        assert_eq!(configured_tun_interface(&json!({"inbounds":[{"type":"tun","interface_name":"our-tun"}]})), Some("our-tun"));
+        assert_eq!(
+            configured_tun_interface(&json!({"inbounds":[{"type":"mixed"}]})),
+            None
+        );
+        assert_eq!(
+            configured_tun_interface(&json!({"inbounds":[{"type":"tun"}]})),
+            None
+        );
+        assert_eq!(
+            configured_tun_interface(
+                &json!({"inbounds":[{"type":"tun","interface_name":"our-tun"}]})
+            ),
+            Some("our-tun")
+        );
     }
     #[tokio::test]
     async fn dns_ownership_gate_rejects_stale_or_non_singbox_runs() {
@@ -2257,6 +2428,7 @@ mod engine_runtime_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::engine_runtime_tests::{test_sleep_command, test_xray_spec};
     use super::*;
 
     #[tokio::test]
@@ -2349,5 +2521,260 @@ mod tests {
         let res = pm.start_aux_child(999, bin, args, Vec::new()).await;
         assert!(res.is_ok());
         assert!(pm.aux_child.lock().await.is_none());
+    }
+
+    fn switch_fixture(dir: &Path, name: &str) -> LaunchSpec {
+        use crate::diagnostics::{
+            active_config::{ActiveLaunch, SessionSource},
+            types::ProfileRef,
+        };
+        let mut spec = test_xray_spec();
+        spec.config_path = dir.join(format!("{name}.json"));
+        let value = serde_json::json!({"tag": name, "password": "switch-test-secret"});
+        std::fs::write(&spec.config_path, value.to_string()).unwrap();
+        spec.profile_key = Some(name.to_string());
+        spec.diagnostics = Some(ActiveLaunch::unavailable(
+            SessionSource::new(
+                ProfileRef::Manual { id: name.into() },
+                Some(name.into()),
+                &value,
+            )
+            .with_verify_after_start(false),
+        ));
+        spec
+    }
+
+    #[tokio::test]
+    async fn failed_switch_restores_accepted_config_proxy_and_auxiliary_under_a_new_run() {
+        let pm = Arc::new(ProcessManager::new());
+        let dir = tempfile::tempdir().unwrap();
+        let original = switch_fixture(dir.path(), "previous");
+        let bytes = std::fs::read(&original.config_path).unwrap();
+        pm.start_spec(original.clone()).await.unwrap();
+        let old = pm.active_run_id();
+        let proxy = ("127.0.0.1".to_string(), 13001, 13002);
+        pm.recovery.capture_proxy(old, Some(proxy.clone()));
+        let (binary, args) = test_sleep_command();
+        pm.start_aux_child(old, binary, args, Vec::new())
+            .await
+            .unwrap();
+
+        // Disk edits and an intervening runtime sweep cannot change the accepted copy.
+        std::fs::remove_file(&original.config_path).unwrap();
+        let (_request, ticket) = pm.begin_manual_profile_check();
+        let candidate = switch_fixture(dir.path(), "candidate");
+        let rejected = ("fail.invalid".to_string(), 24001, 24002);
+        let result = pm
+            .switch_checked_profile(None, candidate, ticket, Some(rejected.clone()))
+            .await;
+        assert!(matches!(result, Err(AppError::Unsupported(_))));
+        let restored = pm.active_run_id();
+        assert_ne!(old, restored);
+        assert!(pm.probe_run_alive(restored).await);
+        assert_eq!(pm.aux_child.lock().await.as_ref().unwrap().run_id, restored);
+        assert_eq!(std::fs::read(&original.config_path).unwrap(), bytes);
+        assert_eq!(
+            pm.diagnostics
+                .snapshot()
+                .session
+                .unwrap()
+                .display_name
+                .as_deref(),
+            Some("previous")
+        );
+        let snapshot = pm.recovery.snapshot_for_switch(restored).unwrap();
+        assert!(snapshot.auxiliary.is_some());
+        assert_eq!(snapshot.proxy.as_ref(), Some(&proxy));
+        assert_eq!(*pm.proxy_attempts.lock().await, vec![rejected, proxy]);
+        assert!(pm
+            .snapshot_logs(100)
+            .await
+            .iter()
+            .all(|l| !l.line.contains("switch-test-secret")));
+        pm.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_switch_spawn_preserves_previous_identity_and_original_error() {
+        let pm = Arc::new(ProcessManager::new());
+        let dir = tempfile::tempdir().unwrap();
+        let previous = switch_fixture(dir.path(), "previous");
+        pm.start_spec(previous.clone()).await.unwrap();
+        let old = pm.active_run_id();
+        std::fs::write(&previous.config_path, b"wrong bytes").unwrap();
+        let mut candidate = switch_fixture(dir.path(), "candidate");
+        candidate.binary = dir.path().join("missing-binary");
+        let (_request, ticket) = pm.begin_manual_profile_check();
+        let result = pm
+            .switch_checked_profile(None, candidate, ticket, None)
+            .await;
+        assert!(matches!(result, Err(AppError::Spawn(_))));
+        assert_ne!(pm.active_run_id(), old);
+        assert_eq!(
+            pm.snapshot_status().await.profile_key.as_deref(),
+            Some("previous")
+        );
+        assert_ne!(
+            std::fs::read(&previous.config_path).unwrap(),
+            b"wrong bytes"
+        );
+        assert!(pm.is_ready_profile_check_current(ticket));
+        pm.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_switch_rollback_cannot_overwrite_files_or_spawn_after_stop_or_newer_selection()
+    {
+        for stop in [true, false] {
+            let pm = Arc::new(ProcessManager::new());
+            let dir = tempfile::tempdir().unwrap();
+            let previous = switch_fixture(dir.path(), "previous");
+            let snapshot = Snapshot::capture(&previous).unwrap();
+            std::fs::write(&previous.config_path, b"unchanged").unwrap();
+            let (_request, ticket) = pm.begin_manual_profile_check();
+            let next = if stop {
+                let _ = pm.stop().await;
+                None
+            } else {
+                Some(pm.begin_ready_profile_check())
+            };
+            let result = pm
+                .start_spec_with_check(
+                    None,
+                    previous.clone(),
+                    Acceptance::Manual(ticket),
+                    Some(snapshot),
+                    None,
+                )
+                .await;
+            assert!(matches!(
+                result,
+                Err(AppError::ProfileCheck(ProfileCheckIssue::Cancelled))
+            ));
+            assert_eq!(std::fs::read(&previous.config_path).unwrap(), b"unchanged");
+            assert_eq!(pm.active_run_id(), 0);
+            if let Some(next) = next {
+                assert!(pm.is_ready_profile_check_current(next));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_switch_early_core_exit_rolls_back_before_proxy_apply() {
+        let pm = Arc::new(ProcessManager::new());
+        let dir = tempfile::tempdir().unwrap();
+        pm.start_spec(switch_fixture(dir.path(), "previous"))
+            .await
+            .unwrap();
+        let mut candidate = switch_fixture(dir.path(), "exits");
+        #[cfg(windows)]
+        {
+            candidate.binary = "cmd.exe".into();
+            candidate.args = vec!["/d".into(), "/c".into(), "exit 1".into()];
+        }
+        #[cfg(not(windows))]
+        {
+            candidate.binary = "/bin/false".into();
+            candidate.args.clear();
+        }
+        let (_request, ticket) = pm.begin_manual_profile_check();
+        let result = pm
+            .switch_checked_profile(
+                None,
+                candidate,
+                ticket,
+                Some(("127.0.0.1".into(), 2001, 2002)),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(AppError::ProfileCheck(ProfileCheckIssue::Failed))
+        ));
+        assert!(pm.proxy_attempts.lock().await.is_empty());
+        assert_eq!(
+            pm.snapshot_status().await.profile_key.as_deref(),
+            Some("previous")
+        );
+        pm.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_switch_exit_during_proxy_apply_cannot_commit_a_dead_run() {
+        let pm = Arc::new(ProcessManager::new());
+        let dir = tempfile::tempdir().unwrap();
+        pm.start_spec(switch_fixture(dir.path(), "previous"))
+            .await
+            .unwrap();
+        let (_request, ticket) = pm.begin_manual_profile_check();
+        let candidate = switch_fixture(dir.path(), "candidate");
+        let result = pm
+            .switch_checked_profile(
+                None,
+                candidate,
+                ticket,
+                Some(("exit.invalid".into(), 2001, 2002)),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(AppError::ProfileCheck(ProfileCheckIssue::Failed))
+        ));
+        assert!(pm.probe_run_alive(pm.active_run_id()).await);
+        assert_eq!(
+            pm.snapshot_status().await.profile_key.as_deref(),
+            Some("previous")
+        );
+        pm.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn invalid_proxy_keeps_current_engine_untouched() {
+        let pm = Arc::new(ProcessManager::new());
+        let dir = tempfile::tempdir().unwrap();
+        pm.start_spec(switch_fixture(dir.path(), "previous"))
+            .await
+            .unwrap();
+        let before = pm.active_run_id();
+        let (_request, ticket) = pm.begin_manual_profile_check();
+        let result = pm
+            .switch_checked_profile(
+                None,
+                switch_fixture(dir.path(), "candidate"),
+                ticket,
+                Some(("127.0.0.1".into(), 0, 0)),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(AppError::ProfileCheck(ProfileCheckIssue::Invalid))
+        ));
+        assert!(pm.probe_run_alive(before).await);
+        assert!(pm.proxy_attempts.lock().await.is_empty());
+        pm.stop().await.unwrap();
+    }
+
+    #[test]
+    fn replay_never_overwrites_an_edited_external_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("user.json");
+        std::fs::write(&path, b"edits").unwrap();
+        assert!(restore_config(&path, b"accepted", false).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"edits");
+    }
+
+    #[tokio::test]
+    async fn stop_reason_is_visible_in_the_system_log() {
+        let pm = Arc::new(ProcessManager::new());
+        pm.install_test_child(EngineKind::Singbox).await;
+
+        pm.stop().await.unwrap();
+
+        let logs = pm.snapshot_logs(50).await;
+        assert!(
+            logs.iter()
+                .any(|line| line.line.contains("stopping sing-box (requested by user)")),
+            "the stop reason has to be attributable in the exported log: {:?}",
+            logs.iter().map(|line| &line.line).collect::<Vec<_>>()
+        );
     }
 }

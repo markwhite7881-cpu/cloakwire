@@ -87,7 +87,8 @@ export const api = {
     manualProfileId?: string;
     expectedSourceRevision?: string;
     expectedCatalogEpoch?: string;
-    expectedIdle?:boolean;
+    expectedIdle?: boolean;
+    expectedRunId?: string;
     expectedSession?: SessionIdentity;
     subscriptionLinks?: SubscriptionLinkRef[];
     selectAllSubscriptionLinks: boolean;
@@ -167,11 +168,6 @@ export const api = {
   getAutostart: () => call<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) =>
     call<boolean>("set_autostart", { enabled }),
-
-  // System proxy (Windows): route HTTP/HTTPS through sing-box.
-  applySystemProxy: (host: string, port: number) =>
-    call<void>("apply_system_proxy", { host, port }),
-  clearSystemProxy: () => call<void>("clear_system_proxy"),
 
   // Running processes — used by the routing process-name picker
   // so the user can click on an .exe instead of typing its name.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  managedStartGuard,
   nextReconnectRequired,
   shouldReconnectAfterProfileSelection,
   shouldShowReconnectNotice,
@@ -104,27 +105,26 @@ describe("shouldShowReconnectNotice", () => {
   );
 });
 
-describe("reconnectSelectedProfile", () => {
-  it("lets native validation protect a running connection before replacement", async () => {
-    const { reconnectSelectedProfile } = await import("./reconnectState");
-    const events: string[] = [];
-    const result = await reconnectSelectedProfile({
-      readyProfile: true,
-      stop: async () => { events.push("stop"); },
-      start: async () => { events.push("check-and-start"); return false; },
-    });
-    expect(result).toBe(false);
-    expect(events).toEqual(["check-and-start"]);
+describe("managedStartGuard", () => {
+  const running = {
+    status: "running" as const, run_id: "7", pid: 123, uptime_secs: 1,
+    last_exit_code: null, last_error: null,
+  };
+  const session = {
+    run_id: "7", profile_ref: {kind: "manual" as const, id: "first"},
+    network_generation: "net", profile_revision: "rev", effective_outbound_revision: null,
+  };
+
+  it("requests a replacement only for the observed session", () => {
+    expect(managedStartGuard(running, session)).toEqual({expectedRunId: "7", expectedSession: session});
   });
 
-  it("keeps the existing stop then start order for a generated profile", async () => {
-    const { reconnectSelectedProfile } = await import("./reconnectState");
-    const events: string[] = [];
-    await reconnectSelectedProfile({
-      readyProfile: false,
-      stop: async () => { events.push("stop"); },
-      start: async () => { events.push("start"); },
-    });
-    expect(events).toEqual(["stop", "start"]);
+  it("guards by run when diagnostics are missing or stale", () => {
+    expect(managedStartGuard(running)).toEqual({expectedRunId: "7"});
+    expect(managedStartGuard(running, {...session, run_id: "6"})).toEqual({expectedRunId: "7"});
+  });
+
+  it("requires idle on first launch even with lingering diagnostics", () => {
+    expect(managedStartGuard({...running, status: "stopped", run_id: null}, session)).toEqual({expectedIdle: true});
   });
 });

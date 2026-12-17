@@ -47,6 +47,13 @@ pub fn classify_runtime_issue(line: &str) -> Option<HealthIssue> {
         || text.contains("authentication failed")
         || text.contains("invalid user")
     {
+        // Only the private HTTP listener's own challenge is expected.
+        // Errors from an upstream reached through this listener still count.
+        if text.contains("inbound/http[cloakwire-private-diagnostic]")
+            && !text.contains("outbound/")
+        {
+            return None;
+        }
         Some(HealthIssue::Authentication)
     } else if text.contains("connect: connection refused") || text.contains("actively refused") {
         Some(HealthIssue::EndpointUnreachable)

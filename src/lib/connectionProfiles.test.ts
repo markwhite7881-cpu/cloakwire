@@ -3,6 +3,7 @@ import type { Outbound, SubscriptionSnapshot } from "./types";
 import {
   buildConnectionProfiles,
   LEGACY_SUBSCRIPTIONS_KEY,
+  managedDefaultOutbound,
   managedSelectionForProfile,
   migrateLegacySubscriptions,
 } from "./connectionProfiles";
@@ -107,26 +108,24 @@ describe("legacy subscription migration", () => {
   });
 });
 
-describe("reconnect requested profile", () => {
-  it.each(["singbox", "xray"] as const)("validates a newly picked %s ready profile before stopping the current manual connection", async (engine) => {
-    const { reconnectManagedProfile } = await import("./connectionProfiles");
+describe("managed desktop selector", () => {
+  it("uses the current profile label, clearing the pin for Auto", () => {
+    const manual = { protocol: "vless", tag: "Renamed" } as Outbound;
+    expect(managedDefaultOutbound({ kind: "manual", outbound: manual })).toBe("Renamed");
+    expect(managedDefaultOutbound(buildConnectionProfiles([], snapshot)[1])).toBe("trojan link 2");
+    expect(managedDefaultOutbound()).toBeNull();
+  });
+
+  it.each(["singbox", "xray"] as const)("passes the newly picked %s ready profile without a selector pin", (engine) => {
     const profiles: import("./connectionProfiles").ConnectionProfile[] = [
       { kind: "manual", outbound: manual[0] },
       { kind: "ready_config", subscriptionId: "new-sub", key: "new-child", name: "New profile", engine },
     ];
-    const launches: unknown[] = [];
-    const result = await reconnectManagedProfile(profiles, 1, {
-      stop: async () => { throw new Error("The existing connection must survive a rejected candidate"); },
-      start: async (requestedIndex) => {
-        launches.push(managedSelectionForProfile(manual, profiles, requestedIndex));
-        return false;
-      },
-    });
-    expect(result).toBe(false);
-    expect(launches).toEqual([{
+    expect(managedDefaultOutbound(profiles[1])).toBeNull();
+    expect(managedSelectionForProfile(manual, profiles, 1)).toEqual({
       manualOutbounds: manual,
       selectAllSubscriptionLinks: false,
       profile: { subscription_id: "new-sub", child_key: "new-child" },
-    }]);
+    });
   });
 });

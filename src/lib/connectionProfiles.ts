@@ -1,4 +1,4 @@
-import { reconnectSelectedProfile } from "./reconnectState";
+import { isSupported } from "./outbound";
 import type {
   EngineKind,
   Outbound,
@@ -161,15 +161,10 @@ export async function migrateLegacySubscriptions<T>(
   return result;
 }
 
-/** Carry the requested index through reconnect without waiting for a React render. */
-export function reconnectManagedProfile<T>(
-  profiles: ConnectionProfile[],
-  requestedIndex: number,
-  actions: { stop: () => Promise<void>; start: (requestedIndex: number) => Promise<T> },
-): Promise<T> {
-  return reconnectSelectedProfile({
-    readyProfile: profiles[requestedIndex]?.kind === "ready_config",
-    stop: actions.stop,
-    start: () => actions.start(requestedIndex),
-  });
+/** Rebuild the selector pin from the resolved record on every desktop launch.
+ * A stored tag may be stale after a rename, import or subscription refresh. */
+export function managedDefaultOutbound(profile?: ConnectionProfile): string | null {
+  if (profile?.kind === "manual" && isSupported(profile.outbound)) return profile.outbound.tag;
+  if (profile?.kind === "subscription") return profile.label;
+  return null;
 }

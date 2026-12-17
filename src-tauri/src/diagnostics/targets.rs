@@ -5,6 +5,10 @@ use std::{net::IpAddr, time::Duration};
 use tokio::time::Instant;
 
 const MAX_TRACE_BYTES: usize = 4096;
+// Recovery has a 10 s guard. Keep a single 8 s budget across both targets
+// and the optional retry, so a silent tunnel still returns a health failure.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+const PROBE_BUDGET: Duration = Duration::from_secs(8);
 pub struct TargetSet {
     primary: String,
     fallback: String,
@@ -50,12 +54,26 @@ impl ProbeClient {
             .redirect(reqwest::redirect::Policy::none())
             .http1_only()
             .pool_max_idle_per_host(0)
-            .timeout(Duration::from_secs(4))
+            .timeout(PROBE_TIMEOUT)
             .build()
             .map_err(|_| HealthIssue::EngineUnavailable)?;
         Ok(Self { client })
     }
     pub async fn check(&self, targets: &TargetSet) -> Result<u64, HealthIssue> {
+        tokio::time::timeout(PROBE_BUDGET, async {
+            let started = Instant::now();
+            let first = self.attempt(targets).await;
+            if first.is_ok() || started.elapsed() >= PROBE_TIMEOUT {
+                return first;
+            }
+            // A transient failure immediately after switching may clear on retry.
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            self.attempt(targets).await
+        })
+        .await
+        .unwrap_or(Err(HealthIssue::ProbeTargetUnavailable))
+    }
+    async fn attempt(&self, targets: &TargetSet) -> Result<u64, HealthIssue> {
         let started = Instant::now();
         if let Ok(response) = self.client.get(&targets.primary).send().await {
             if response.status() == reqwest::StatusCode::NO_CONTENT {
