@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.5] - 2026-12-17
+
+### English
+
+- Windows and macOS now try to restore the previous connection and proxy settings if a server switch fails. Improved diagnostics and added an option to skip the startup check.
+- Windows now chooses a free TUN adapter name when the requested name is in use.
+
+### Русский
+
+- При неудачной смене сервера Windows и macOS пытаются восстановить прежнее подключение и настройки прокси. Улучшили диагностику и добавили возможность отключить проверку при запуске.
+- В Windows при конфликте имён приложение выбирает свободное имя для TUN-адаптера.
+
+### 简体中文
+
+- Windows 和 macOS 在切换服务器失败时会尝试恢复原连接和代理设置。改进了诊断功能，并支持关闭启动时的连接检查。
+- Windows 上的 TUN 适配器名称被占用时，应用会自动选择可用名称。
+
 ## [1.5.4] - 2026-11-21
 
 ### English
