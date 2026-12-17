@@ -23,6 +23,8 @@ use crate::parser::Outbound;
 pub mod ready;
 pub mod preflight;
 
+pub const DEFAULT_TUN_INTERFACE_NAME: &str = "singbox-tun";
+
 /// How the client should intercept system traffic.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -350,12 +352,12 @@ fn build_inbounds(settings: &GeneratorSettings) -> Vec<Value> {
             // On macOS, omitting interface_name lets the kernel dynamically allocate the next
             // free utun slot (e.g. utun5) avoiding EEXIST/EBUSY conflicts on utun0.
             if let Some(if_name) = custom_interface {
-                if if_name != "singbox-tun" {
+                if if_name != DEFAULT_TUN_INTERFACE_NAME {
                     tun_inbound["interface_name"] = json!(if_name);
                 }
             }
         } else {
-            let if_name = custom_interface.unwrap_or("singbox-tun");
+            let if_name = custom_interface.unwrap_or(DEFAULT_TUN_INTERFACE_NAME);
             tun_inbound["interface_name"] = json!(if_name);
         }
 

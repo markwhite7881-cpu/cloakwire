@@ -970,6 +970,15 @@ impl ProcessManager {
     }
 
     async fn spawn_main_child(self: &Arc<Self>, spec: &LaunchSpec, run_id: u64) -> AppResult<()> {
+        // Only managed copies carry diagnostics. Raw start_connection
+        // paths belong to the user and must never be rewritten.
+        #[cfg(windows)]
+        if spec.engine == EngineKind::Singbox && spec.diagnostics.is_some() {
+            if let Err(error) = crate::platform::windows::avoid_tun_collision(&spec.config_path) {
+                self.abort_start(run_id).await;
+                return Err(error);
+            }
+        }
         let mut cmd = Command::new(&spec.binary);
         cmd.args(&spec.args)
             .envs(spec.env.iter().map(|(key, value)| (key, value)))
