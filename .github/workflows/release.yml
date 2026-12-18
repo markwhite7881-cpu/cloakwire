@@ -16,6 +16,12 @@ on:
         options: [all, windows, macos, android]
         required: true
         default: all
+      macos_host:
+        description: macOS build host (both targets are always built for macOS)
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        required: false
+        default: macos-latest
       version:
         description: Exact prepared x.y.z in main (required for publication)
         type: string
@@ -58,6 +64,8 @@ jobs:
     needs: preflight
     if: inputs.scope == 'all' || inputs.scope == 'macos'
     uses: ./.github/workflows/release-macos.yml
+    with:
+      host: ${{ inputs.macos_host || 'macos-latest' }}
 
   android:
     needs: preflight

@@ -2,6 +2,10 @@ name: release-macos
 
 on:
   workflow_call:
+    inputs:
+      host:
+        type: string
+        default: macos-latest
   workflow_dispatch:
   push:
     tags:
@@ -13,7 +17,7 @@ permissions:
 jobs:
   build:
     name: macOS (${{ matrix.target }})
-    runs-on: macos-latest
+    runs-on: ${{ inputs.host == 'macos-26-intel' && 'macos-26-intel' || 'macos-latest' }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
       # WinTun belongs to the Windows bundle only.

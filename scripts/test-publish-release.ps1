@@ -28,11 +28,12 @@ try{
     Invoke-ReleaseCommand $FixtureGeneratorPath @($stage,'1.4.9')
     $null=New-Item -ItemType Directory -Path (Join-Path $project 'scripts') -Force
     $null=New-Item -ItemType Directory -Path (Join-Path $project 'src-tauri/src') -Force
-    foreach($file in @('release-workflow.psm1','release-artifacts.json','release-version.mjs','validate-release.ps1','publish-release.ps1','build-all-platforms.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $project 'scripts')}
+    foreach($file in @('release-workflow.psm1','cloud-release.ps1','write-latest-json.ps1','release-artifacts.json','release-version.mjs','validate-release.ps1','publish-release.ps1','build-all-platforms.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $project 'scripts')}
     foreach($file in @('package.json','package-lock.json','src-tauri/Cargo.toml','src-tauri/Cargo.lock','src-tauri/tauri.conf.json')){Copy-Item -LiteralPath (Join-Path $repo $file) -Destination (Join-Path $project $file)}
     $key=[IO.File]::ReadAllText((Join-Path $stage 'updater-public-key.base64')).Trim()
     [IO.File]::WriteAllText((Join-Path $project 'src-tauri/src/app_update.rs'),('const UPDATER_PUBLIC_KEY: &str = "'+$key+'";'),[Text.UTF8Encoding]::new($false))
     Invoke-ReleaseCommand $node @((Join-Path $project 'scripts/release-version.mjs'),'set','1.4.9','--project-root',$project)
+    Set-Content -Path (Join-Path $project 'CHANGELOG.md') -Value '## [1.4.9] Fixture notes'
     Invoke-ReleaseCommand git @('-C',$project,'init','--quiet')
     Invoke-ReleaseCommand git @('-C',$project,'add','.')
     Invoke-ReleaseCommand git @('-C',$project,'-c','user.name=ReleaseTest','-c','user.email=release-test@example.invalid','commit','--quiet','-m','fixture')
@@ -74,6 +75,13 @@ if(args[0]==='release'&&args[1]==='upload'){
 if(args[0]!=='api')fail('unexpected CLI invocation');
 const route=args.find(a=>a.startsWith('repos/'));
 const method=args.includes('--method')?args[args.indexOf('--method')+1]:'GET';
+if(route.endsWith('/git/ref/heads/main')){out({object:{sha:state.commit}});process.exit(0);}
+if(route.includes('/git/matching-refs/tags/')){out([]);process.exit(0);}
+if(route.endsWith('/git/refs')&&method==='POST'){
+ if(!args.includes('ref=refs/tags/v1.4.9')||!args.includes('sha='+state.commit))fail('wrong tag');
+ state.tagged=state.commit;out({});process.exit(0);
+}
+if(route.includes('/releases?')&&args.includes('--jq')){save();console.log(state.latest.tag_name);process.exit(0);}
 if(route.includes('/git/ref/tags/')){out({object:{type:'tag',sha:'a'.repeat(40)}});process.exit(0);}
 if(route.includes('/git/tags/')){out({object:{type:'commit',sha:state.tagMismatch?'0'.repeat(40):state.commit}});process.exit(0);}
 if(route.endsWith('/releases/latest')){out(state.promoted?state.release:state.latest);process.exit(0);}
@@ -101,6 +109,8 @@ fail('unexpected API route '+route);
     $gh=Join-Path $fixture 'mock-gh.cmd';[IO.File]::WriteAllText($gh,'@"%CLOAKWIRE_GH_NODE%" "%CLOAKWIRE_GH_MOCK%" %*'+[Environment]::NewLine,[Text.Encoding]::ASCII)
     $env:CLOAKWIRE_GH_STATE=$statePath;$env:CLOAKWIRE_GH_NODE=$node;$env:CLOAKWIRE_GH_MOCK=$mockFile
     $state=@{commit=$commit;calls=@();created=0;uploadCalls=0;promotions=0;promoted=$false;bumpLatestOnAssetRead=$false;failUpload=$true;tagMismatch=$false;release=$null;latest=@{id=1;tag_name='v1.4.8';draft=$false;prerelease=$false};stable=@(@{id=2;tag_name='v1.3.9';draft=$false;prerelease=$false},@{id=1;tag_name='v1.4.8';draft=$false;prerelease=$false})};Save-State $state
+    Invoke-ReleaseCommand pwsh @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'test-cloud-release.ps1'),'-Project',$project,'-Stage',$stage,'-Verifier',$VerifierPath,'-MockCli',$gh)
+    Save-State $state
     $publisher=Join-Path $project 'scripts/publish-release.ps1'
     $params=@{DistPath=$stage;NotesFile=$notesPath;VerifierPath=$VerifierPath;GhPath=$gh}
     & $publisher @params -ValidateOnly
