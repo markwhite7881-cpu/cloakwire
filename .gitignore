@@ -14,7 +14,6 @@ src-tauri/.tauri-updater.key
 # src-tauri/crates/tauri-signer/). The target/ subdir is local
 # build output and shouldn't go in git.
 src-tauri/crates/tauri-signer/target/
-src-tauri/crates/tauri-signer/Cargo.lock
 # Runtime cache (wry / webview2 data, written to cwd in dev mode)
 src-tauri/cache.db
 src-tauri/cache.db-shm

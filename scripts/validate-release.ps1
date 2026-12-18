@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string[]]$RequiredPlatforms = @('windows-x86_64', 'android-arm64-v8a', 'darwin-aarch64', 'darwin-x86_64'),
     [switch]$FullRelease,
+    [switch]$SelectedRelease,
     [string]$VerifierPath,
     [string]$ProjectRoot,
     [string]$PublicKeyPath
@@ -16,6 +17,7 @@ $arguments = @('--version', $Version, '--dist', (Resolve-Path -LiteralPath $Dist
 if ($RequiredPlatforms.Count -eq 0) { throw 'RequiredPlatforms must not be empty.' }
 foreach ($platform in $RequiredPlatforms) { $arguments += @('--required-platform', $platform) }
 if ($FullRelease) { $arguments += '--full-release' }
+if ($SelectedRelease) { $arguments += '--selected-release' }
 if ($PublicKeyPath) { $arguments += @('--public-key-file', (Resolve-Path -LiteralPath $PublicKeyPath).ProviderPath) }
 if ($VerifierPath) {
     if (-not (Test-Path -LiteralPath $VerifierPath -PathType Leaf)) { throw "Release verifier is missing: $VerifierPath" }

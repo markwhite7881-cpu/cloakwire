@@ -49,15 +49,18 @@ function Invoke-ReleaseCommand {
     if ($code -ne 0) { throw "Release command '$([IO.Path]::GetFileName($executable))' failed with exit code $code. See its build log." }
 }
 function Get-ReleaseCatalog {
-    param([string]$ProjectRoot)
+    param([string]$ProjectRoot, [ValidateSet('all','windows','macos','android')][string]$Scope = 'all')
     $catalog = Get-Content -LiteralPath (Join-Path $ProjectRoot 'scripts/release-artifacts.json') -Raw | ConvertFrom-Json
-    foreach ($entry in $catalog) { Write-Output $entry }
+    $patterns = @{ all='*'; windows='windows-*'; macos='darwin-*'; android='android-*' }
+    foreach ($entry in $catalog) {
+        if ($entry.platform -like $patterns[$Scope]) { Write-Output $entry }
+    }
 }
 
 function Get-ReleaseAssetNames {
-    param([string]$ProjectRoot, [string]$Version, [switch]$IncludeBuildInfo)
+    param([string]$ProjectRoot, [string]$Version, [switch]$IncludeBuildInfo, [string]$Scope = "all")
     $names = @()
-    foreach ($item in (Get-ReleaseCatalog $ProjectRoot)) {
+    foreach ($item in (Get-ReleaseCatalog $ProjectRoot -Scope $Scope)) {
         $name = "Cloakwire_$Version`_$($item.suffix)"
         $names += $name
         $names += "$name.sig"

@@ -39,7 +39,7 @@ struct Artifact {
 }
 
 fn usage() -> &'static str {
-    "release-verify --version VERSION --dist PATH --manifest PATH --project-root PATH [--required-platform PLATFORM ...] [--full-release] [--public-key-file PATH]"
+    "release-verify --version VERSION --dist PATH --manifest PATH --project-root PATH [--required-platform PLATFORM ...] [--full-release | --selected-release] [--public-key-file PATH]"
 }
 fn options() -> Result<Options> {
     let mut args = env::args().skip(1);
@@ -47,7 +47,12 @@ fn options() -> Result<Options> {
         (None, None, None, None, None);
     let mut platforms = BTreeSet::new();
     let mut full = false;
+    let mut selected = false;
     while let Some(arg) = args.next() {
+        if arg == "--selected-release" {
+            selected = true;
+            continue;
+        }
         if arg == "--full-release" {
             full = true;
             continue;
@@ -81,6 +86,9 @@ fn options() -> Result<Options> {
         .filter(|a| a.2)
         .map(|a| a.1.to_string())
         .collect();
+    if selected && (full || platforms.is_empty()) {
+        return Err("select explicit platforms or a full release".into());
+    }
     if platforms.is_empty() {
         platforms = all.clone();
     }
@@ -93,7 +101,7 @@ fn options() -> Result<Options> {
         manifest: manifest.ok_or_else(|| usage().to_string())?,
         project: project.ok_or_else(|| usage().to_string())?,
         platforms,
-        full,
+        full: full || selected,
         public_key,
     })
 }
@@ -280,7 +288,7 @@ fn checksum_file(path: &Path, hashes: &BTreeMap<String, String>) -> Result<()> {
     }
     if seen != hashes.keys().cloned().collect() {
         return Err(format!(
-            "checksum file does not contain exactly the seven artifacts: {}",
+            "checksum file does not contain exactly the selected artifacts: {}",
             path.display()
         ));
     }
@@ -288,6 +296,10 @@ fn checksum_file(path: &Path, hashes: &BTreeMap<String, String>) -> Result<()> {
 }
 fn validate(opts: &Options) -> Result<usize> {
     let artifacts = catalog(opts)?;
+    let artifacts: Vec<_> = artifacts
+        .into_iter()
+        .filter(|a| opts.platforms.contains(&a.platform))
+        .collect();
     unexpected_artifacts(opts, &artifacts)?;
     let manifest = json(&opts.manifest, "manifest")?;
     if manifest["version"].as_str() != Some(&opts.version) {
@@ -305,10 +317,7 @@ fn validate(opts: &Options) -> Result<usize> {
     let key = public_key(opts)?;
     let mut hashes = BTreeMap::new();
     let mut verified = 0;
-    for artifact in artifacts
-        .iter()
-        .filter(|a| opts.full || (a.updater && opts.platforms.contains(&a.platform)))
-    {
+    for artifact in artifacts.iter().filter(|a| opts.full || a.updater) {
         let path = opts.dist.join(&artifact.name);
         let (mut file, size) = artifact_file(&path)?;
         let sidecar = signature_bytes(&opts.dist.join(format!("{}.sig", artifact.name)))?;

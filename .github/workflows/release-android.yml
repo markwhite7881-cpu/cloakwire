@@ -1,6 +1,7 @@
 name: release-android
 
 on:
+  workflow_call:
   push:
     branches:
       - linux/macos-build
@@ -20,7 +21,6 @@ jobs:
       BUILD_TOOLS: "35.0.0"
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
       ANDROID_PROJECT: src-tauri/gen/android
-      HAVE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -112,26 +112,6 @@ jobs:
           bash ./gradlew --no-daemon testArm64DebugUnitTest assembleArm64Debug assembleArm64Release \
             -x rustBuildArm64Debug -x rustBuildArm64Release -Dorg.gradle.jvmargs=-Xmx3g
 
-      - name: Sign release APK when signing credentials are configured
-        if: env.HAVE_KEYSTORE == 'true'
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          key="$(mktemp)"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$key"
-          signer="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
-          apk="$ANDROID_PROJECT/app/build/outputs/apk/arm64/release/app-arm64-release"
-          "$signer" sign --ks "$key" --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
-            --out "$apk.apk" "$apk-unsigned.apk"
-          "$signer" verify --print-certs "$apk.apk"
-
       - name: Verify and collect ARM64 APKs
         shell: bash
         run: |
@@ -140,7 +120,6 @@ jobs:
           code="$(node scripts/release-version.mjs check | jq -r .androidVersionCode)"
           base="$ANDROID_PROJECT/app/build/outputs/apk/arm64"
           release=release-unsigned
-          if [[ "$HAVE_KEYSTORE" == true ]]; then release=release; fi
           mkdir -p ci-artifacts
           for variant in debug "$release"; do
             apk="$base/${variant%%-*}/app-arm64-$variant.apk"
@@ -152,6 +131,9 @@ jobs:
             done
             cp "$apk" "ci-artifacts/Cloakwire_${version}_arm64-v8a_$variant.apk"
           done
+          node scripts/release-inputs.mjs "$ANDROID_PROJECT/app/libs/libbox.aar" \
+            "$ANDROID_PROJECT/app/src/main/jniLibs/arm64-v8a/"{libxray,libhev-socks5-tunnel}.so \
+            "$ANDROID_PROJECT/app/src/main/assets/"{geoip,geosite}.dat > ci-artifacts/inputs.json
           (cd ci-artifacts && sha256sum *.apk > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

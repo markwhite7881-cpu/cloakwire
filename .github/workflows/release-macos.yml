@@ -1,6 +1,7 @@
 name: release-macos
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     tags:
@@ -111,6 +112,7 @@ jobs:
           hdiutil verify "ci-artifacts/Cloakwire_${version}_${{ matrix.label }}.dmg"
           rm -rf "$stage"
           ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" "ci-artifacts/Cloakwire_${version}_${{ matrix.label }}.app.zip"
+          node scripts/release-inputs.mjs src-tauri/binaries/{sing-box,xray}-${{ matrix.target }} > ci-artifacts/inputs.json
           (cd ci-artifacts && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -6,6 +6,7 @@ param(
     [string]$NotesFile,
     [string]$ArtifactName,
     [string]$Platform,
+    [string[]]$OnlyPlatforms,
     [string]$SignaturePath
 )
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,10 @@ if ($legacy) {
     $selected = @($catalog | Where-Object { $_.updater -and $_.platform -ceq $Platform -and "Cloakwire_$Version`_$($_.suffix)" -ceq $ArtifactName })
     if ($selected.Count -ne 1) { throw "Artifact '$ArtifactName' does not have the required version token/name for platform '$Platform'." }
 } else { $selected = $catalog }
+if ($OnlyPlatforms) {
+    $selected = @($selected | Where-Object { $_.platform -cin $OnlyPlatforms })
+    if (@($selected | Where-Object updater).Count -ne $OnlyPlatforms.Count) { throw 'Invalid release platform selection.' }
+}
 $platforms = [ordered]@{}
 foreach ($artifact in $selected) {
     $name = "Cloakwire_$Version`_$($artifact.suffix)"

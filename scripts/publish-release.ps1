@@ -5,6 +5,7 @@ param(
     [string]$NotesFile,
     [string]$VerifierPath,
     [string]$GhPath = 'gh',
+    [ValidateSet('all','windows','macos','android')][string]$Scope = 'all',
     [switch]$ValidateOnly,
     [switch]$Publish
 )
@@ -22,10 +23,10 @@ if (-not $VerifierPath) {
     $builtVerifier = Join-Path (Split-Path -Parent $DistPath) 'target/debug/release-verify.exe'
     if (Test-Path -LiteralPath $builtVerifier) { $VerifierPath = $builtVerifier }
 }
-$validation = @{ Version=$version; DistPath=$DistPath; ManifestPath=(Join-Path $DistPath 'latest.json'); RequiredPlatforms=@('windows-x86_64','darwin-aarch64','darwin-x86_64','android-arm64-v8a'); FullRelease=$true; ProjectRoot=$repo }
+$catalog = @(Get-ReleaseCatalog $repo -Scope $Scope)
+$validation = @{ Version=$version; DistPath=$DistPath; ManifestPath=(Join-Path $DistPath 'latest.json'); RequiredPlatforms=@($catalog | Where-Object updater | ForEach-Object platform); FullRelease=($Scope -eq 'all'); SelectedRelease=($Scope -ne 'all'); ProjectRoot=$repo }
 if ($VerifierPath) { $validation.VerifierPath = $VerifierPath }
 & (Join-Path $PSScriptRoot 'validate-release.ps1') @validation
-$catalog = @(Get-ReleaseCatalog $repo)
 if (@($info.artifacts).Count -ne $catalog.Count) { throw 'Build provenance does not cover every release artifact.' }
 foreach ($item in $catalog) {
     $name = "Cloakwire_$version`_$($item.suffix)"
@@ -34,8 +35,8 @@ foreach ($item in $catalog) {
     $file = Get-Item -LiteralPath (Join-Path $DistPath $name)
     if ($records[0].size -ne $file.Length -or $records[0].sha256 -cne (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()) { throw "Build provenance differs from staged bytes: $name" }
 }
-$expected = @(Get-ReleaseAssetNames $repo $version -IncludeBuildInfo)
-if ($ValidateOnly) { Write-Output "Verified $tag locally: seven signed artifacts, updater manifest, checksums and provenance. No GitHub write."; return }
+$expected = @(Get-ReleaseAssetNames $repo $version -IncludeBuildInfo -Scope $Scope)
+if ($ValidateOnly) { Write-Output "Verified $tag locally: $($catalog.Count) signed artifacts, updater manifest, checksums and provenance. No GitHub write."; return }
 $head = Assert-ReleaseSource $repo
 if ($head -cne $info.commit) { throw 'Current reviewed HEAD differs from the source commit recorded by the build.' }
 $node = (Get-Command node.exe -ErrorAction Stop | Select-Object -First 1).Source
