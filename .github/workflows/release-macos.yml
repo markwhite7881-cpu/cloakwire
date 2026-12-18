@@ -12,7 +12,11 @@ permissions:
 jobs:
   build:
     name: macOS (${{ matrix.target }})
-    runs-on: macos-14
+    runs-on: macos-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+      # WinTun belongs to the Windows bundle only.
+      TAURI_CONFIG: '{"bundle":{"resources":[]}}'
     strategy:
       fail-fast: false
       matrix:
@@ -24,17 +28,18 @@ jobs:
             goarch: amd64
             label: x64
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
+          toolchain: 1.96.0
           targets: ${{ matrix.target }}
-          components: rustfmt, clippy
+          components: rustfmt
 
       - name: Prepare pinned sing-box-lx sidecar
         shell: bash
@@ -51,7 +56,7 @@ jobs:
           asset="sing-box-$version-darwin-$arch"
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
-          curl --fail --silent --show-error --location "https://github.com/Leadaxe/sing-box-lx/releases/download/v$version/$asset.tar.gz" -o "$stage/core.tar.gz"
+          curl --retry 3 --fail --silent --show-error --location "https://github.com/Leadaxe/sing-box-lx/releases/download/v$version/$asset.tar.gz" -o "$stage/core.tar.gz"
           printf '%s  %s\n' "$sha" "$stage/core.tar.gz" | shasum -a 256 -c -
           tar -xzf "$stage/core.tar.gz" -C "$stage" "$asset/sing-box"
           mkdir -p src-tauri/binaries
@@ -69,13 +74,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node scripts/release-version.mjs check
           npm test
           npm run build
           cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-          cargo check --manifest-path src-tauri/Cargo.toml --target '${{ matrix.target }}'
+          cargo check --locked --manifest-path src-tauri/Cargo.toml --target '${{ matrix.target }}'
 
       - name: Build app bundle
-        run: npm run tauri:build -- --target ${{ matrix.target }} --bundles app
+        run: npm run tauri:build -- --target ${{ matrix.target }} --bundles app --config "$TAURI_CONFIG"
         env:
           NO_STRIP: 'true'
 
@@ -88,18 +94,28 @@ jobs:
           apps=()
           while IFS= read -r path; do apps+=("$path"); done < <(find "$app_dir" -maxdepth 1 -type d -name '*.app')
           [ "${#apps[@]}" -eq 1 ] || { echo "::error::Expected exactly one app bundle in $app_dir; found ${#apps[@]}"; exit 1; }
-          mkdir -p dist
+          app="${apps[0]}"
+          arch='${{ matrix.goarch }}'
+          if [ "$arch" = amd64 ]; then arch=x86_64; fi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          for binary in cloakwire sing-box xray; do
+            lipo "$app/Contents/MacOS/$binary" -verify_arch "$arch"
+          done
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p ci-artifacts
           stage="$(mktemp -d)"
           ditto "${apps[0]}" "$stage/Cloakwire.app"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -quiet -ov -volname "Cloakwire" -srcfolder "$stage" -format UDZO "dist/Cloakwire_${version}_${{ matrix.label }}.dmg"
+          hdiutil create -quiet -ov -volname "Cloakwire" -srcfolder "$stage" -format UDZO "ci-artifacts/Cloakwire_${version}_${{ matrix.label }}.dmg"
+          hdiutil verify "ci-artifacts/Cloakwire_${version}_${{ matrix.label }}.dmg"
           rm -rf "$stage"
-          ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" "dist/Cloakwire_${version}_${{ matrix.label }}.app.zip"
-          shasum -a 256 dist/* > dist/SHA256SUMS.txt
+          ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" "ci-artifacts/Cloakwire_${version}_${{ matrix.label }}.app.zip"
+          (cd ci-artifacts && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cloakwire-macos-${{ matrix.label }}
-          path: dist/
+          path: ci-artifacts/
           if-no-files-found: error
           retention-days: 14
