@@ -1,18 +1,5 @@
 name: release-android
 
-# Build the Cloakwire Android APK on every push to the linux/macos-build
-# branch (shared dev branch for non-Windows ports) and on tag pushes.
-#
-# Stages pinned sing-box-lx and Xray binaries for the Android ARM64 build.
-# Installs the same NDK as the local release build.
-
-# Release signing: add these repo secrets and the sign step activates
-# automatically:
-#   ANDROID_KEYSTORE_BASE64  — base64 of the .jks/.keystore file
-#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-# Without them the release APK stays unsigned (debug APK still works
-# for sideloading / testing).
-
 on:
   push:
     branches:
@@ -27,117 +14,149 @@ permissions:
 jobs:
   build-android:
     name: build APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       NDK_VERSION: "28.0.13004108"
-      # secrets context can't be used in `if:` directly — bounce it
-      # through env first. Expression evaluates to "true"/"false".
+      BUILD_TOOLS: "35.0.0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+      ANDROID_PROJECT: src-tauri/gen/android
       HAVE_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Install Android NDK
-        # ubuntu-latest runners ship the Android SDK at $ANDROID_HOME
-        # but not our exact NDK. AGP 8.11 supports NDK 28; gomobile
-        # needs ANDROID_NDK_HOME to find the clang toolchains.
-        run: |
-          set -e
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "ndk;${NDK_VERSION}"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-          ls "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin" | head -5
-
-      - name: Setup Rust (android targets)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Android command-line tools, platform and NDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi, i686-linux-android, x86_64-linux-android
+          packages: 'platform-tools platforms;android-36 build-tools;${{ env.BUILD_TOOLS }} ndk;${{ env.NDK_VERSION }}'
+          log-accepted-android-sdk-licenses: false
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.96.0
+          targets: aarch64-linux-android
+
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            src-tauri/target
-          key: cargo-android-${{ hashFiles('src-tauri/Cargo.toml') }}
-          restore-keys: |
-            cargo-android-
+          key: cargo-android-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-android-
 
-      - name: Prepare pinned Android cores
+      - name: Prepare pinned Android cores and runtime assets
+        shell: bash
         run: |
           set -euo pipefail
-          libbox=src-tauri/gen/android/app/libs/libbox.aar
-          mkdir -p "$(dirname "$libbox")"
-          curl --fail --silent --show-error --location 'https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.4-lx.35/libbox-1.14.4-lx.35.aar' -o "$libbox"
-          printf '%s  %s\n' 'e5cfd79364316150acd5c9ddbb5d6d8c749f1ce4a590f9a3eaa408f949b8fd7b' "$libbox" | sha256sum -c -
+          app="$ANDROID_PROJECT/app"
+          libbox="$app/libs/libbox.aar"
+          mkdir -p "$app/libs" "$app/src/main/assets"
+          curl -fsSL --retry 3 'https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.4-lx.35/libbox-1.14.4-lx.35.aar' -o "$libbox"
+          echo "e5cfd79364316150acd5c9ddbb5d6d8c749f1ce4a590f9a3eaa408f949b8fd7b  $libbox" | sha256sum -c -
           python3 scripts/prepare-xray-sidecar.py --target aarch64-linux-android
 
-      - name: Install JS deps
-        run: npm ci
+          # Only the unversioned local HEV and geodata inputs come from this
+          # verified release. Do not copy application code or either VPN core.
+          base="$RUNNER_TEMP/cloakwire-runtime.apk"
+          curl -fsSL --retry 3 'https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.5/Cloakwire_1.5.5_arm64-v8a.apk' -o "$base"
+          echo "2c78bbb998f909bbbdb695f8ee01515578b733bead67308d4d794db75dbeae8d  $base" | sha256sum -c -
+          cd "$app/src/main"
+          unzip -p "$base" lib/arm64-v8a/libhev-socks5-tunnel.so > jniLibs/arm64-v8a/libhev-socks5-tunnel.so
+          unzip -p "$base" assets/geoip.dat > assets/geoip.dat
+          unzip -p "$base" assets/geosite.dat > assets/geosite.dat
+          sha256sum -c <<'HASHES'
+          9103c44f6ee805784720d3d07d05f63b3db63ed03d83c674a2a401123dde20b8  jniLibs/arm64-v8a/libhev-socks5-tunnel.so
+          8ebcb11333f7deed4bf2740f2ce3249aa8997ef03d437150c7ae373c011cd72a  assets/geoip.dat
+          2a791fdb114a558974d1e1ced69c98656306998a18baf07cead8cade97a90fb8  assets/geosite.dat
+          HASHES
 
-      - name: Build debug APK
-        # Debug build is signed with the auto-generated Android debug
-        # key by AGP — installable on devices as-is.
-        run: npx tauri android build --target aarch64 --apk --verbose
+      - name: Validate version, test and build frontend
+        run: |
+          node scripts/release-version.mjs check
+          node scripts/release-version.mjs sync-android
+          npm ci
+          npm test
+          npm run build
 
-      - name: Build release APK
-        run: npx tauri android build --target aarch64 --apk --release --verbose
+      # Use the same Tauri bootstrap and explicit Gradle tasks as the local release.
+      - name: Build ARM64 native library
+        shell: pwsh
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":[]}}'
+        run: |
+          $env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME/ndk/$env:NDK_VERSION"
+          $bin = "$env:ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          $env:CC_aarch64_linux_android = "$bin/aarch64-linux-android24-clang"
+          $env:CXX_aarch64_linux_android = "$bin/aarch64-linux-android24-clang++"
+          $env:AR_aarch64_linux_android = "$bin/llvm-ar"
+          $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $env:CC_aarch64_linux_android
+          if (!(Test-Path $env:CC_aarch64_linux_android)) { throw "Missing NDK compiler in $bin" }
+          & ./scripts/prepare-android-release.ps1 -ProjectRoot $env:GITHUB_WORKSPACE
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --release --lib --target aarch64-linux-android
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$env:CARGO_TARGET_DIR/aarch64-linux-android/release/libcloakwire_lib.so" "$env:ANDROID_PROJECT/app/src/main/jniLibs/arm64-v8a/"
 
-      - name: Sign release APK (when keystore secrets exist)
+      - name: Run Android tests and assemble debug and release APKs
+        working-directory: src-tauri/gen/android
+        run: |
+          bash ./gradlew --no-daemon testArm64DebugUnitTest assembleArm64Debug assembleArm64Release \
+            -x rustBuildArm64Debug -x rustBuildArm64Release -Dorg.gradle.jvmargs=-Xmx3g
+
+      - name: Sign release APK when signing credentials are configured
         if: env.HAVE_KEYSTORE == 'true'
+        shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          set -e
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
-          APK=$(ls -1 src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk | head -1)
-          "$ANDROID_HOME/build-tools/"*/apksigner sign \
-            --ks /tmp/release.keystore \
-            --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
-            --key-pass "pass:$ANDROID_KEY_PASSWORD" \
-            --ks-key-alias "$ANDROID_KEY_ALIAS" \
-            --out src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
-            "$APK"
-          "$ANDROID_HOME/build-tools/"*/apksigner verify --print-certs \
-            src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          set -euo pipefail
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
+          apk="$ANDROID_PROJECT/app/build/outputs/apk/arm64/release/app-arm64-release"
+          "$signer" sign --ks "$key" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk.apk" "$apk-unsigned.apk"
+          "$signer" verify --print-certs "$apk.apk"
 
-      - name: Collect artifacts
+      - name: Verify and collect ARM64 APKs
+        shell: bash
         run: |
-          set -e
-          mkdir -p dist
-          VER=$(node -p "require('./package.json').version")
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
-             "dist/Cloakwire_${VER}_android_universal_debug.apk"
-          if [ -f src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk ]; then
-            cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
-               "dist/Cloakwire_${VER}_android_universal_release.apk"
-          else
-            cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk \
-               "dist/Cloakwire_${VER}_android_universal_release-unsigned.apk"
-          fi
-          ls -la dist/
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          code="$(node scripts/release-version.mjs check | jq -r .androidVersionCode)"
+          base="$ANDROID_PROJECT/app/build/outputs/apk/arm64"
+          release=release-unsigned
+          if [[ "$HAVE_KEYSTORE" == true ]]; then release=release; fi
+          mkdir -p ci-artifacts
+          for variant in debug "$release"; do
+            apk="$base/${variant%%-*}/app-arm64-$variant.apk"
+            info="$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump badging "$apk")"
+            grep -F "package: name='app.cloakwire.client' versionCode='$code' versionName='$version'" <<< "$info"
+            grep -Fx "native-code: 'arm64-v8a'" <<< "$info"
+            for entry in assets/{geoip,geosite}.dat lib/arm64-v8a/{libbox,libcloakwire_lib,libxray,libhev-socks5-tunnel}.so; do
+              unzip -p "$apk" "$entry" | wc -c | grep -Eq '[1-9]'
+            done
+            cp "$apk" "ci-artifacts/Cloakwire_${version}_arm64-v8a_$variant.apk"
+          done
+          (cd ci-artifacts && sha256sum *.apk > SHA256SUMS.txt)
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cloakwire-android
-          path: dist/
+          path: ci-artifacts/
           if-no-files-found: error
           retention-days: 14
