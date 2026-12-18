@@ -1,7 +1,7 @@
-﻿//! Stub Kill Switch implementation for unsupported desktop platforms.
+//! Stub Kill Switch implementation for unsupported desktop platforms.
 
-use std::path::Path;
 use crate::error::AppResult;
+use std::path::Path;
 
 pub fn cleanup_stale_rules() -> AppResult<()> {
     Ok(())

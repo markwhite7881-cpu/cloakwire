@@ -19,6 +19,8 @@ use tauri_plugin_autostart::MacosLauncher;
 // the Kotlin VpnService (in-process libbox or the Xray sidecar), so the
 // desktop process manager, Clash polling, updater and system-proxy modules
 // are not compiled into the Android .so.
+#[cfg(any(target_os = "android", test))]
+mod android_speedtest;
 #[cfg(not(target_os = "android"))]
 pub mod app_update;
 #[cfg(not(target_os = "android"))]
@@ -28,8 +30,6 @@ pub mod commands;
 #[cfg(target_os = "android")]
 #[path = "commands_android.rs"]
 pub mod commands;
-#[cfg(any(target_os = "android", test))]
-mod android_speedtest;
 pub mod config;
 pub mod diagnostics;
 #[cfg(not(target_os = "android"))]
@@ -37,6 +37,8 @@ pub mod engine;
 pub mod error;
 #[cfg(not(target_os = "android"))]
 pub mod killswitch;
+#[cfg(any(target_os = "macos", test))]
+mod macos_proxy;
 pub mod parser;
 #[cfg(not(target_os = "android"))]
 pub mod platform;
@@ -56,12 +58,10 @@ pub mod traffic;
 pub mod tray;
 #[cfg(not(target_os = "android"))]
 pub mod updates;
-#[cfg(not(target_os = "android"))]
-pub mod xray;
-#[cfg(any(target_os = "macos", test))]
-mod macos_proxy;
 #[cfg(windows)]
 mod windows_proxy;
+#[cfg(not(target_os = "android"))]
+pub mod xray;
 pub mod xray_config;
 #[cfg(target_os = "android")]
 #[path = "xray/routing.rs"]
@@ -174,7 +174,9 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(vpn_mobile_plugin()).manage(android_speedtest::SpeedTestState::default());
+    let builder = builder
+        .plugin(vpn_mobile_plugin())
+        .manage(android_speedtest::SpeedTestState::default());
     #[cfg(not(target_os = "android"))]
     let builder = builder
         .manage(manager)
@@ -195,8 +197,8 @@ pub fn run() {
             let _ = win.set_focus();
         }
         #[cfg(windows)]
-        if let Err(error) = windows_proxy::initialize(app.handle())
-            .and_then(|()| process::clear_system_proxy())
+        if let Err(error) =
+            windows_proxy::initialize(app.handle()).and_then(|()| process::clear_system_proxy())
         {
             log::warn!("startup: failed to recover owned system proxy: {error}");
         }

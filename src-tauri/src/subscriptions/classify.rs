@@ -480,8 +480,14 @@ pub fn sanitize_bundle_config(value: &mut Value) {
         }
     }
 
-    if let Some(experimental) = value.get_mut("experimental").and_then(|e| e.as_object_mut()) {
-        if let Some(clash_api) = experimental.get_mut("clash_api").and_then(|c| c.as_object_mut()) {
+    if let Some(experimental) = value
+        .get_mut("experimental")
+        .and_then(|e| e.as_object_mut())
+    {
+        if let Some(clash_api) = experimental
+            .get_mut("clash_api")
+            .and_then(|c| c.as_object_mut())
+        {
             if let Some(controller) = clash_api.get_mut("external_controller") {
                 if let Some(s) = controller.as_str() {
                     if let Some((_, port)) = s.rsplit_once(':') {

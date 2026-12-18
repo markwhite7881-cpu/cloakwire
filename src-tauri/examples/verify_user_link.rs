@@ -187,9 +187,7 @@ fn main() {
 /// so we use reqwest's blocking client. Returns the parsed outbounds
 /// (with per-line failure tolerance) or an error string describing
 /// the transport-level failure.
-fn fetch_subscription_blocking(
-    url: &str,
-) -> Result<Vec<cloakwire_lib::parser::Outbound>, String> {
+fn fetch_subscription_blocking(url: &str) -> Result<Vec<cloakwire_lib::parser::Outbound>, String> {
     let body = reqwest::blocking::Client::builder()
         .user_agent("singbox-client/0.1")
         .timeout(std::time::Duration::from_secs(15))

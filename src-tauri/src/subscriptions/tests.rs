@@ -531,16 +531,25 @@ async fn custom_subscription_name_wins_over_provider_title() {
     );
     // An explicitly chosen generic name must also survive a provider refresh.
     let id = &added.subscription.id;
-    assert_eq!(service.rename(id, " Subscription ").await.unwrap().name, "Subscription");
+    assert_eq!(
+        service.rename(id, " Subscription ").await.unwrap().name,
+        "Subscription"
+    );
     assert!(service.rename(id, "  ").await.is_err());
-    assert_eq!(service.refresh(id).await.unwrap().subscription.name, "Subscription");
+    assert_eq!(
+        service.refresh(id).await.unwrap().subscription.name,
+        "Subscription"
+    );
     let reopened = SubscriptionService::new(
         SubscriptionStore::for_test(directory.path().join("subscriptions.json")),
         HwidStore::new(directory.path().join("device-id")),
         SubscriptionHttpClient::new().unwrap(),
         "1.3.0".into(),
     );
-    assert_eq!(reopened.list().await.unwrap().subscriptions[0].name, "Subscription");
+    assert_eq!(
+        reopened.list().await.unwrap().subscriptions[0].name,
+        "Subscription"
+    );
     let _ = server.await;
 }
 

@@ -334,7 +334,9 @@ mod tests {
         store.replace_all(&[sample_record("First")]).unwrap();
         store.replace_all(&[sample_record("Replacement")]).unwrap();
 
-        let records = SubscriptionStore::for_test(path.clone()).load_all().unwrap();
+        let records = SubscriptionStore::for_test(path.clone())
+            .load_all()
+            .unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].name, "Replacement");
         assert!(!path.with_file_name("subscriptions.json.tmp").exists());

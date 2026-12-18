@@ -23,14 +23,11 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .enabled(false)
         .build(app)?;
 
-    let toggle_item = MenuItemBuilder::with_id(MENU_TOGGLE, "Connect")
-        .build(app)?;
+    let toggle_item = MenuItemBuilder::with_id(MENU_TOGGLE, "Connect").build(app)?;
 
-    let show_item = MenuItemBuilder::with_id(MENU_SHOW, "Show Cloakwire")
-        .build(app)?;
+    let show_item = MenuItemBuilder::with_id(MENU_SHOW, "Show Cloakwire").build(app)?;
 
-    let quit_item = MenuItemBuilder::with_id(MENU_QUIT, "Quit")
-        .build(app)?;
+    let quit_item = MenuItemBuilder::with_id(MENU_QUIT, "Quit").build(app)?;
 
     let menu = MenuBuilder::new(app)
         .item(&status_item)
@@ -51,17 +48,15 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     }
 
     builder
-        .on_menu_event(|app, event| {
-            match event.id.as_ref() {
-                MENU_SHOW => {
-                    show_main_window(app);
-                }
-                MENU_TOGGLE => {
-                    let _ = app.emit("tray:toggle-connect", ());
-                }
-                MENU_QUIT => app.exit(0),
-                _ => {}
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            MENU_SHOW => {
+                show_main_window(app);
             }
+            MENU_TOGGLE => {
+                let _ = app.emit("tray:toggle-connect", ());
+            }
+            MENU_QUIT => app.exit(0),
+            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {

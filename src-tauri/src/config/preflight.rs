@@ -414,8 +414,7 @@ mod native_check_tests {
             serde_json::to_vec(&xray).unwrap()
         );
         let mut bad_xray = xray.clone();
-        bad_xray["inbounds"] =
-            serde_json::json!([{"protocol":"unsupported-fixture-protocol","tag":"invalid-fixture"}]);
+        bad_xray["inbounds"] = serde_json::json!([{"protocol":"unsupported-fixture-protocol","tag":"invalid-fixture"}]);
         std::fs::write(&config, serde_json::to_vec(&bad_xray).unwrap()).unwrap();
         assert!(crate::engine::xray::validate_config(
             &binaries.join(format!("xray-{target}")),
@@ -444,25 +443,41 @@ mod generated_core_baseline_tests {
         let outbound = crate::parser::parse_link(
             "vless://11111111-1111-4111-8111-111111111111@127.0.0.1:12345?encryption=none&type=tcp#fixture"
         ).unwrap();
-        let settings = GeneratorSettings { tunnel_mode: TunnelMode::SystemProxy, ..Default::default() };
+        let settings = GeneratorSettings {
+            tunnel_mode: TunnelMode::SystemProxy,
+            ..Default::default()
+        };
         let value = Config::build(&[outbound], &settings);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("generated.json");
         std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         crate::engine::singbox::validate_config(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("sing-box-{target}")),
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("binaries")
+                .join(format!("sing-box-{target}")),
             &path,
-        ).await.unwrap();
-        let merged: Vec<crate::parser::Outbound> = serde_json::from_str(include_str!("../../../src/lib/fixtures/manual-merged-profiles.json")).unwrap();
+        )
+        .await
+        .unwrap();
+        let merged: Vec<crate::parser::Outbound> = serde_json::from_str(include_str!(
+            "../../../src/lib/fixtures/manual-merged-profiles.json"
+        ))
+        .unwrap();
         let generated = serde_json::to_value(Config::build(&merged, &settings)).unwrap();
         std::fs::write(&path, serde_json::to_vec(&generated).unwrap()).unwrap();
-        let binary=Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("sing-box-{target}"));
-        crate::engine::singbox::validate_config(&binary,&path).await.unwrap();
-        let mut duplicate=generated;
-        let list=duplicate["outbounds"].as_array_mut().unwrap();
-        let second=list.iter_mut().find(|o|o["tag"]=="Same (2)").unwrap();
-        second["tag"]="Same".into();
-        std::fs::write(&path,serde_json::to_vec(&duplicate).unwrap()).unwrap();
-        assert!(crate::engine::singbox::validate_config(&binary,&path).await.is_err());
+        let binary = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join(format!("sing-box-{target}"));
+        crate::engine::singbox::validate_config(&binary, &path)
+            .await
+            .unwrap();
+        let mut duplicate = generated;
+        let list = duplicate["outbounds"].as_array_mut().unwrap();
+        let second = list.iter_mut().find(|o| o["tag"] == "Same (2)").unwrap();
+        second["tag"] = "Same".into();
+        std::fs::write(&path, serde_json::to_vec(&duplicate).unwrap()).unwrap();
+        assert!(crate::engine::singbox::validate_config(&binary, &path)
+            .await
+            .is_err());
     }
 }

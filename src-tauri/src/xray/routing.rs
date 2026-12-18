@@ -720,9 +720,11 @@ mod tests {
         assert_eq!(prepared.value.get("routing"), None);
         assert!(prepared.applicability.applied_rule_ids.is_empty());
         assert_eq!(prepared.applicability.unavailable.len(), 2);
-        assert!(prepared.applicability.unavailable.iter().all(|rule| {
-            rule.reason == super::UnavailableReason::ProcessMatcher
-        }));
+        assert!(prepared
+            .applicability
+            .unavailable
+            .iter()
+            .all(|rule| { rule.reason == super::UnavailableReason::ProcessMatcher }));
     }
 
     #[cfg(not(target_os = "windows"))]

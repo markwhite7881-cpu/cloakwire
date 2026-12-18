@@ -657,7 +657,11 @@ mod tests {
     #[test]
     fn only_the_stable_application_can_install_stable_updates() {
         assert!(super::stable_update_channel("app.cloakwire.client"));
-        for identifier in ["app.cloakwire.atlaspreview", "app.cloakwire.client.atlaspreview", ""] {
+        for identifier in [
+            "app.cloakwire.atlaspreview",
+            "app.cloakwire.client.atlaspreview",
+            "",
+        ] {
             assert!(!super::stable_update_channel(identifier));
         }
     }

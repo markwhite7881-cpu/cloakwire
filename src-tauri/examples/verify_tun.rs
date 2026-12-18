@@ -1,8 +1,8 @@
 //! Quick sanity check: generate a TUN config from the current
 //! settings and run `sing-box check` on it.
-use serde_json::json;
 use cloakwire_lib::config::{Config, GeneratorSettings, RoutingOptions, TunnelMode};
 use cloakwire_lib::parser::parse_link;
+use serde_json::json;
 
 fn main() {
     let link = "vless://be0589e6-eac2-48cd-94f4-e41ceb8aa3c8@138.124.33.206:443\

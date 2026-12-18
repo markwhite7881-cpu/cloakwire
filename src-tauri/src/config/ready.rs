@@ -424,7 +424,8 @@ mod tests {
             );
             if let Some(original_rules) = original["dns"]["rules"].as_array() {
                 assert_eq!(
-                    &merged["dns"]["rules"].as_array().unwrap()[merged["dns"]["rules"].as_array().unwrap().len()-original_rules.len()..],
+                    &merged["dns"]["rules"].as_array().unwrap()
+                        [merged["dns"]["rules"].as_array().unwrap().len() - original_rules.len()..],
                     original_rules
                 );
             }
@@ -446,12 +447,28 @@ mod tests {
             let original = provider();
             let config = merge_ready_config(original.clone(), &settings).unwrap();
             let servers = config["dns"]["servers"].as_array().unwrap();
-            let local = servers.iter().find(|s| s["tag"] == "cloakwire-local").unwrap();
-            assert_eq!(local, &json!({"tag":"cloakwire-local", "type":"https", "server":"1.1.1.1", "path":"/dns-query"}));
-            let remote = servers.iter().find(|s| s["tag"] == "cloakwire-remote").unwrap();
+            let local = servers
+                .iter()
+                .find(|s| s["tag"] == "cloakwire-local")
+                .unwrap();
+            assert_eq!(
+                local,
+                &json!({"tag":"cloakwire-local", "type":"https", "server":"1.1.1.1", "path":"/dns-query"})
+            );
+            let remote = servers
+                .iter()
+                .find(|s| s["tag"] == "cloakwire-remote")
+                .unwrap();
             assert_eq!(remote["detour"], "providerProxy");
             assert_eq!(servers[0], original["dns"]["servers"][0]);
-            assert_eq!(config["dns"]["rules"][0]["server"], if included { "cloakwire-remote" } else { "cloakwire-local" });
+            assert_eq!(
+                config["dns"]["rules"][0]["server"],
+                if included {
+                    "cloakwire-remote"
+                } else {
+                    "cloakwire-local"
+                }
+            );
         }
     }
 

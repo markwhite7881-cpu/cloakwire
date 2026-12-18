@@ -1,11 +1,11 @@
-﻿//! macOS Kill Switch implementation.
+//! macOS Kill Switch implementation.
 //!
 //! On macOS, sing-box uses native `strict_route: true` on the `utun` interface.
 //! This module provides the unified interface and state management.
 
+use crate::error::AppResult;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use crate::error::AppResult;
 
 static IS_ARMED: AtomicBool = AtomicBool::new(false);
 

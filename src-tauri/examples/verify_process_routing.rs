@@ -17,8 +17,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use serde_json::json;
 use cloakwire_lib::config::{Config, GeneratorSettings, RoutingOptions, TunnelMode};
+use serde_json::json;
 
 fn main() {
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

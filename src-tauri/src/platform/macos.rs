@@ -20,7 +20,10 @@ pub fn is_binary_elevated(path: &Path) -> bool {
             is_root_owner && is_setuid
         }
         Err(e) => {
-            log::warn!("macos-elevation: failed to read metadata for {:?}: {e}", path);
+            log::warn!(
+                "macos-elevation: failed to read metadata for {:?}: {e}",
+                path
+            );
             false
         }
     }
@@ -39,7 +42,10 @@ pub fn is_binary_elevated(_path: &Path) -> bool {
 #[cfg(target_os = "macos")]
 pub async fn ensure_binary_elevated(path: &Path) -> Result<(), String> {
     if is_binary_elevated(path) {
-        log::info!("macos-elevation: binary at {:?} is already elevated (root SUID)", path);
+        log::info!(
+            "macos-elevation: binary at {:?} is already elevated (root SUID)",
+            path
+        );
         return Ok(());
     }
 
@@ -53,11 +59,15 @@ pub async fn ensure_binary_elevated(path: &Path) -> Result<(), String> {
     };
     let path_str = canonical.to_string_lossy();
 
-    log::info!("macos-elevation: requesting root SUID elevation via osascript for {:?}", canonical);
+    log::info!(
+        "macos-elevation: requesting root SUID elevation via osascript for {:?}",
+        canonical
+    );
 
     // Escape single quotes for POSIX shell invocation inside AppleScript
     let safe_shell_path = path_str.replace('\'', "'\\''");
-    let shell_cmd = format!("chown root:wheel '{safe_shell_path}' && chmod 4755 '{safe_shell_path}'");
+    let shell_cmd =
+        format!("chown root:wheel '{safe_shell_path}' && chmod 4755 '{safe_shell_path}'");
     let safe_for_as = shell_cmd.replace('\\', "\\\\").replace('"', "\\\"");
 
     let prompt_msg = "Cloakwire requires administrator privileges to configure network TUN interfaces and routing.";
@@ -97,9 +107,9 @@ pub fn config_requires_tun(config_path: &Path) -> bool {
     if let Ok(content) = std::fs::read_to_string(config_path) {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
             if let Some(inbounds) = val.get("inbounds").and_then(|v| v.as_array()) {
-                return inbounds.iter().any(|ib| {
-                    ib.get("type").and_then(|t| t.as_str()) == Some("tun")
-                });
+                return inbounds
+                    .iter()
+                    .any(|ib| ib.get("type").and_then(|t| t.as_str()) == Some("tun"));
             }
         }
     }
@@ -118,10 +128,12 @@ mod tests {
         let proxy_cfg = temp_dir.join("test_proxy_detect.json");
 
         let mut f1 = std::fs::File::create(&tun_cfg).unwrap();
-        f1.write_all(br#"{"inbounds":[{"type":"tun","interface_name":"utun"}]}"#).unwrap();
+        f1.write_all(br#"{"inbounds":[{"type":"tun","interface_name":"utun"}]}"#)
+            .unwrap();
 
         let mut f2 = std::fs::File::create(&proxy_cfg).unwrap();
-        f2.write_all(br#"{"inbounds":[{"type":"mixed","listen_port":2080}]}"#).unwrap();
+        f2.write_all(br#"{"inbounds":[{"type":"mixed","listen_port":2080}]}"#)
+            .unwrap();
 
         assert!(config_requires_tun(&tun_cfg));
         assert!(!config_requires_tun(&proxy_cfg));

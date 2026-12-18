@@ -466,10 +466,16 @@ fn sync_file(path: &Path) -> AppResult<()> {
 }
 
 #[allow(dead_code)]
-fn extract_singbox_archive(archive_path: &Path, staging: &Path, platform: Platform) -> AppResult<PathBuf> {
+fn extract_singbox_archive(
+    archive_path: &Path,
+    staging: &Path,
+    platform: Platform,
+) -> AppResult<PathBuf> {
     match platform {
         Platform::WindowsX86_64 => extract_singbox_from_zip(archive_path, staging),
-        Platform::MacOSAarch64 | Platform::MacOSX86_64 => extract_singbox_from_tar_gz(archive_path, staging),
+        Platform::MacOSAarch64 | Platform::MacOSX86_64 => {
+            extract_singbox_from_tar_gz(archive_path, staging)
+        }
     }
 }
 
@@ -484,7 +490,9 @@ fn extract_singbox_from_tar_gz(archive_path: &Path, staging: &Path) -> AppResult
 
     for entry_res in archive.entries()? {
         let mut entry = entry_res.map_err(|e| AppError::Spawn(format!("tar entry: {e}")))?;
-        let path = entry.path().map_err(|e| AppError::Spawn(format!("tar path: {e}")))?;
+        let path = entry
+            .path()
+            .map_err(|e| AppError::Spawn(format!("tar path: {e}")))?;
         if path
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
@@ -510,7 +518,8 @@ fn extract_singbox_from_tar_gz(archive_path: &Path, staging: &Path) -> AppResult
         }
     }
 
-    let candidate = candidate_entry.ok_or_else(|| AppError::Spawn(format!("tar archive lacks {RUNTIME_BIN_NAME}")))?;
+    let candidate = candidate_entry
+        .ok_or_else(|| AppError::Spawn(format!("tar archive lacks {RUNTIME_BIN_NAME}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

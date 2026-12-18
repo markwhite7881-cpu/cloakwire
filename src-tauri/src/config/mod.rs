@@ -20,8 +20,8 @@ use serde_json::{json, Map, Value};
 
 use crate::parser::Outbound;
 
-pub mod ready;
 pub mod preflight;
+pub mod ready;
 
 pub const DEFAULT_TUN_INTERFACE_NAME: &str = "singbox-tun";
 
@@ -1030,7 +1030,8 @@ mod tests {
         // Private IP bypass (hard-coded)
         assert!(rules
             .iter()
-            .any(|r| r.get("ip_is_private") == Some(&json!(true)) && r.get("outbound") == Some(&json!("direct"))));
+            .any(|r| r.get("ip_is_private") == Some(&json!(true))
+                && r.get("outbound") == Some(&json!("direct"))));
         // Sniff action (since sniff=true by default)
         assert!(rules
             .iter()
@@ -1390,9 +1391,12 @@ mod tests {
             settings.routing.final_outbound = "direct".into();
             settings.routing.vpn_processes = vec!["chat.exe".into()];
             let config = Config::build(&fixture_outbounds(), &settings);
-            assert_eq!(config["dns"]["servers"][0], json!({
-                "tag": "local", "type": "https", "server": "1.1.1.1", "path": "/dns-query"
-            }));
+            assert_eq!(
+                config["dns"]["servers"][0],
+                json!({
+                    "tag": "local", "type": "https", "server": "1.1.1.1", "path": "/dns-query"
+                })
+            );
             assert_eq!(config["dns"]["final"], "local");
             assert_eq!(config["dns"]["rules"][0]["server"], "remote");
             assert_eq!(config["dns"]["servers"][1]["detour"], "proxy");
@@ -1408,9 +1412,17 @@ mod tests {
             ("tcp://1.1.1.1", "tcp", "1.1.1.1", None),
             ("192.168.1.1", "udp", "192.168.1.1", None),
             ("tls://1.1.1.1", "tls", "1.1.1.1", None),
-            ("https://1.1.1.1/custom-dns", "https", "1.1.1.1", Some("/custom-dns")),
+            (
+                "https://1.1.1.1/custom-dns",
+                "https",
+                "1.1.1.1",
+                Some("/custom-dns"),
+            ),
         ] {
-            let settings = GeneratorSettings { local_dns: Some(input.into()), ..GeneratorSettings::default() };
+            let settings = GeneratorSettings {
+                local_dns: Some(input.into()),
+                ..GeneratorSettings::default()
+            };
             let config = Config::build(&fixture_outbounds(), &settings);
             let local = &config["dns"]["servers"][0];
             assert_eq!(local["type"], kind);
@@ -1432,7 +1444,11 @@ mod tests {
         );
         assert_eq!(
             classify_dns("https://dns.google/dns-query"),
-            ("https".to_string(), "dns.google".to_string(), Some("/dns-query".to_string()))
+            (
+                "https".to_string(),
+                "dns.google".to_string(),
+                Some("/dns-query".to_string())
+            )
         );
         assert_eq!(
             classify_dns("tls://1.1.1.1"),
@@ -1889,7 +1905,8 @@ mod tests {
                 "secret": null
             }
         });
-        let settings: GeneratorSettings = serde_json::from_value(json).expect("parses legacy settings");
+        let settings: GeneratorSettings =
+            serde_json::from_value(json).expect("parses legacy settings");
         assert_eq!(settings.kill_switch, KillSwitchMode::Off);
         assert_eq!(settings.block_ipv6, false);
     }
@@ -1898,7 +1915,10 @@ mod tests {
     fn route_contains_auto_detect_interface() {
         let settings = GeneratorSettings::default();
         let route = build_route(&settings);
-        assert_eq!(route.get("auto_detect_interface"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(
+            route.get("auto_detect_interface"),
+            Some(&serde_json::Value::Bool(true))
+        );
     }
 
     #[test]
@@ -1906,14 +1926,20 @@ mod tests {
         let settings = GeneratorSettings::default();
         let dns = build_dns(&settings);
         let servers = dns["servers"].as_array().expect("servers array");
-        let local = servers.iter().find(|s| s["tag"] == "local").expect("local server");
+        let local = servers
+            .iter()
+            .find(|s| s["tag"] == "local")
+            .expect("local server");
         assert!(local.get("detour").is_none());
     }
 
     #[test]
     fn tun_inbound_has_system_stack_and_high_mtu() {
         let inbounds = build_inbounds(&GeneratorSettings::default());
-        let tun = inbounds.iter().find(|i| i["type"] == "tun").expect("tun inbound");
+        let tun = inbounds
+            .iter()
+            .find(|i| i["type"] == "tun")
+            .expect("tun inbound");
         assert_eq!(tun["mtu"], 9000);
         assert_eq!(tun["strict_route"], true);
         assert_eq!(tun["stack"], "system");
@@ -1932,8 +1958,7 @@ mod tests {
         let route = build_route(&GeneratorSettings::default());
         let rules = route["rules"].as_array().expect("rules array");
         assert!(rules.iter().any(|r| {
-            r.get("action") == Some(&json!("hijack-dns"))
-                && r.get("port") == Some(&json!([53]))
+            r.get("action") == Some(&json!("hijack-dns")) && r.get("port") == Some(&json!([53]))
         }));
         assert!(!rules.iter().any(|r| {
             r.get("action") == Some(&json!("route"))
