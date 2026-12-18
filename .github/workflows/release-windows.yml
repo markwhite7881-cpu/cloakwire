@@ -65,7 +65,8 @@ jobs:
           npm ci
           npm test
           npm run build
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- --include-ignored --skip process:: --skip killswitch:: --skip diagnostics::lifecycle_tests:: --test-threads=1 --quiet
+          # Hosted VMs have virtual adapters only. Keep the physical NIC probe for local hardware.
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- --include-ignored --skip process:: --skip killswitch:: --skip diagnostics::lifecycle_tests:: --skip diagnostics::desktop_native_tests::physical_discovery_is_read_only_and_repeatable --test-threads=1 --quiet
 
       - name: Package NSIS and MSI
         shell: pwsh
