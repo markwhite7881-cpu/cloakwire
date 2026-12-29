@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-29
+
+### English
+
+- Refreshed the Atlas interface and added server search.
+- Updated sing-box and Xray, improved subscription imports and made server checks more reliable.
+
+### Русский
+
+- Обновили интерфейс Atlas и добавили поиск серверов.
+- Обновили sing-box и Xray, улучшили импорт подписок и надёжность проверки серверов.
+
+### 简体中文
+
+- 更新了 Atlas 界面，新增服务器搜索。
+- 升级了 sing-box 和 Xray，改进了订阅导入和服务器检测的可靠性。
+
 ## [1.5.5] - 2026-12-17
 
 ### English
