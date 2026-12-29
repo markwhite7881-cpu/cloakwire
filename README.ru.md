@@ -1,163 +1,115 @@
 <div align="center">
 
-<img src="src-tauri/icons/icon.png" alt="Cloakwire Logo" width="112" />
+<img src="src-tauri/icons/icon.png" alt="CloakWire" width="84" />
 
-# Cloakwire
+# CloakWire
 
-**Кроссплатформенный VPN-клиент для десктопа и мобильных устройств на базе ядер sing-box и Xray.**
+**VPN-клиент с открытым исходным кодом для Windows, macOS и Android на базе sing-box и Xray.**
 
-Windows · macOS · Android · Rust/Tauri & React · VLESS Reality · Hysteria 2 · TUIC · Без телеметрии · Открытый исходный код
+[![Релиз](https://img.shields.io/github/v/release/markwhite7881-cpu/cloakwire?style=flat-square&color=10b981&label=%D0%A0%D0%B5%D0%BB%D0%B8%D0%B7)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest) [![Загрузки](https://img.shields.io/github/downloads/markwhite7881-cpu/cloakwire/total?style=flat-square&color=3882c8&label=%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8)](https://github.com/markwhite7881-cpu/cloakwire/releases) [![Лицензия](https://img.shields.io/github/license/markwhite7881-cpu/cloakwire?style=flat-square&color=64748b&label=%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F)](LICENSE)
 
-<br/>
+[English](README.md) · **Русский** · [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/markwhite7881-cpu/cloakwire?style=for-the-badge&color=10b981)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/markwhite7881-cpu/cloakwire/total?style=for-the-badge&color=3b82f6)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android-blueviolet?style=for-the-badge)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![License](https://img.shields.io/github/license/markwhite7881-cpu/cloakwire?style=for-the-badge&color=64748b)](LICENSE)
-
-<br/>
-
-**[ 🇬🇧 English ](README.md)** &nbsp;|&nbsp; **[ 🇷🇺 Русский ](README.ru.md)** &nbsp;|&nbsp; **[ 🇨🇳 简体中文 ](README.zh-CN.md)**
-
-<br/>
-
-<a href="screenshots/01-home.png"><picture>
-  <source media="(max-width: 600px)" srcset="screenshots/01-home.png" />
-  <img src="screenshots/hero-showcase.png" alt="Главный экран CloakWire Atlas с глобусом и кнопкой подключения" width="100%" />
-</picture></a>
+<p align="center">
+<a href="screenshots/ru/hero-showcase.png">
+<picture>
+  <source media="(max-width: 600px)" srcset="screenshots/ru/01-home.png" />
+  <img src="screenshots/ru/hero-showcase.png" alt="Главный экран CloakWire 1.6.0 с глобусом, недавними серверами, графиком трафика и сводкой маршрутизации" width="100%" />
+</picture>
+</a>
+</p>
 
 </div>
 
+## Скачать CloakWire 1.6.0
+
+| Платформа | Скачать |
+| --- | --- |
+| **Windows** · x64 (Intel / AMD) | [EXE](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64-setup.exe) · [MSI](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64_en-US.msi) |
+| **macOS** · Apple Silicon (arm64) | [DMG](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_aarch64.dmg) · [ZIP](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_aarch64.app.zip) |
+| **macOS** · Intel (x86_64) | [DMG](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64.dmg) · [ZIP](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64.app.zip) |
+| **Android 7.0+** · arm64-v8a | [APK](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_arm64-v8a.apk) |
+
+[Все файлы и подписи](https://github.com/markwhite7881-cpu/cloakwire/releases/tag/v1.6.0) · [SHA-256](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/SHA256SUMS.txt) · [История изменений](CHANGELOG.md)
+
+## Что нового в 1.6.0
+
+- Обновили интерфейс Atlas и анимации переходов на компьютере и Android. В меню выбора сервера теперь можно искать по названию сервера, стране, её двухбуквенному коду или названию подписки.
+- Обновили ядра до [sing-box-lx 1.14.12-lx.63](scripts/sing-box-core-assets.json) и [Xray 26.12.22](scripts/xray-core-assets.json). Улучшили проверку серверов и импорт подписок Clash/Mihomo в формате YAML, ссылок Shadowsocks и конфигураций XHTTP.
+
 <details>
-<summary><strong>Показать пять снимков CloakWire 1.5.0</strong></summary>
+<summary><strong>Посмотреть шесть скриншотов CloakWire 1.6.0</strong></summary>
 
-Нажмите на снимок, чтобы открыть его в полном размере.
+На снимках для компьютера и Android показаны тестовые серверы и смоделированный трафик. Нажмите на снимок, чтобы открыть его в полном размере.
 
-**Windows и macOS**
-
-<p>
-  <a href="screenshots/01-home.png"><img src="screenshots/01-home.png" alt="Подключение к Токио, глобус, недавние серверы и график трафика" width="380" /></a>
-  <a href="screenshots/02-servers.png"><img src="screenshots/02-servers.png" alt="Список личных серверов и подписок" width="380" /></a>
-  <a href="screenshots/03-config.png"><img src="screenshots/03-config.png" alt="Настройки подключения, включая режим туннеля, порты прокси и DNS" width="380" /></a>
-  <a href="screenshots/04-routing.png"><img src="screenshots/04-routing.png" alt="Правила маршрутизации Firefox и Telegram через VPN" width="380" /></a>
+<p align="center">
+  <a href="screenshots/ru/01-home.png"><img src="screenshots/ru/01-home.png" alt="Подключение к Токио, последние серверы, трафик и маршрутизация на компьютере" width="380" /></a>
+  <a href="screenshots/ru/02-servers.png"><img src="screenshots/ru/02-servers.png" alt="Подписка и четыре сервера, добавленных вручную" width="380" /></a>
 </p>
 
-**Android**
+<p align="center">
+  <a href="screenshots/ru/03-config.png"><img src="screenshots/ru/03-config.png" alt="Светлая тема, язык, цветовой акцент и режим подключения" width="380" /></a>
+  <a href="screenshots/ru/04-routing.png"><img src="screenshots/ru/04-routing.png" alt="Режим «Только выбранные» для Firefox и Telegram" width="380" /></a>
+</p>
 
-<p><a href="screenshots/05-android.png"><img src="screenshots/05-android.png" alt="Главная на Android с подключением к Токио, графиком трафика и маршрутизацией приложений" width="290" /></a></p>
+<p align="center">
+  <a href="screenshots/ru/05-android.png"><img src="screenshots/ru/05-android.png" alt="Подключение к Хельсинки на Android с таймером и графиком трафика" width="255" /></a>
+  <a href="screenshots/ru/06-search.png"><img src="screenshots/ru/06-search.png" alt="Поиск по коду JP среди пользовательских серверов и серверов подписки на Android" width="255" /></a>
+</p>
 
 </details>
 
----
+## Первое подключение
 
-## ⚡ Загрузка релизов (Windows 1.5.3 · macOS / Android 1.5.2)
+Для работы CloakWire понадобится ссылка на собственный сервер или подписка провайдера. Приложение не предоставляет VPN-серверы.
 
-| Платформа | Установщик | Альтернатива | Архитектура |
-|---|---|---|---|
-| **Windows** | [Скачать .exe](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/Cloakwire_1.5.3_x64-setup.exe) | [Скачать .msi](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/Cloakwire_1.5.3_x64_en-US.msi) | x64 (Intel / AMD) |
-| **macOS Apple Silicon** | [Скачать .dmg](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_aarch64.dmg) | [Скачать .app.zip](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_aarch64.app.zip) | arm64 (Apple Silicon) |
-| **macOS Intel** | [Скачать .dmg](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_x64.dmg) | [Скачать .app.zip](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_x64.app.zip) | x86_64 |
-| **Android** | [Скачать .apk](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_arm64-v8a.apk) | — | arm64-v8a · Android 7.0+ |
+1. Установите сборку для своего устройства. На Mac выберите вариант для Apple Silicon или Intel в зависимости от процессора.
+2. Откройте **«Серверы» → «Добавить»** и вставьте ссылку на сервер или подписку. CloakWire сам определит формат.
+3. На вкладке **«Главная»** откройте список серверов, выберите локацию и нажмите **«Подключить»**. Для быстрого поиска можно ввести код страны, например `JP` для Японии.
+4. При первом подключении система может запросить разрешение на создание VPN. В режиме TUN на macOS могут понадобиться права администратора.
 
-> 🔒 Все пакеты имеют подписи **Minisign** `.sig`. Контрольные суммы SHA-256: [Windows 1.5.3](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/SHA256SUMS.txt) · [macOS / Android 1.5.2](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/SHA256SUMS.txt).
+## Подключение и маршрутизация
 
-## 🚀 Что нового в 1.5.3
+- **На главной** видны три последних сервера, задержка, время сеанса и трафик. Рядом с графиком можно запустить тест скорости, а в общем списке — проверить отдельный сервер.
+- **На Windows и macOS** доступны TUN, системный прокси и режим «Оба». Управлять подключением можно из системного трея. Для маршрутизации по приложениям используйте **sing-box** в режиме **TUN** или **«Оба»**. В настольной версии Xray правила по процессам недоступны.
+- **На Android** подключением управляет системная служба VPN. В разделе «Маршрутизация» можно направить через VPN все приложения, только выбранные или все, кроме выбранных. Ссылки можно импортировать из буфера обмена, а состояние подключения видно на виджете рабочего стола.
+- **В правилах маршрутизации** можно указать домены и IP-адреса. На компьютере есть готовые правила GeoIP, включая Bypass RU. На итоговый маршрут также могут влиять правила из профиля провайдера.
+- **В настройках** можно включить автовосстановление VPN и выбрать язык интерфейса. Поддерживаются русский, английский и упрощённый китайский. Доступны системная, светлая, тёмная и OLED-темы, а также 11 цветовых акцентов.
 
-- Исправлен прямой доступ приложений в Windows при недоступном обычном DNS: DNS по умолчанию теперь работает через HTTPS.
+### Профили и ссылки
 
-Обновление только для Windows. Для macOS и Android актуальной остаётся версия 1.5.2.
-
-[Полная история изменений](CHANGELOG.md) · [v1.5.3](https://github.com/markwhite7881-cpu/cloakwire/releases/tag/v1.5.3)
-
-## Быстрый старт
-
-Cloakwire — клиент. Для подключения нужен собственный сервер или подписка провайдера.
-
-1. Скачайте и установите пакет для своей операционной системы из таблицы выше.
-2. Добавьте сервер или подписку. Поддерживаются ссылки на подключения, списки ссылок в Base64, подписки Clash и готовые профили sing-box/Xray.
-3. Выберите сервер или профиль и подключитесь. Готовый профиль проверяется до замены активного соединения; при ошибке следуйте подсказкам карточки.
-
-## 🌟 Ключевые возможности
-
-### Два ядра и подписки
-
-- **sing-box** используется по умолчанию; **Xray** работает с совместимыми профилями Xray.
-- Готовая конфигурация запускается своим ядром. Ошибки проверки отображаются перед подключением.
-- Импорт отдельных ссылок, управление подписками и обновление профилей провайдера.
-
-### Маршрутизация и режимы подключения
-
-- TUN и системный прокси на десктопе; правила по приложениям, доменам и IP, включая GeoIP / Bypass RU.
-- Готовые профили sing-box сохраняют настройки DNS и правила провайдера при применении локальных правил GeoIP / Bypass RU.
-- Выбранные приложения можно направлять через VPN или напрямую. Возможности зависят от платформы и ядра; для неподдерживаемых правил Xray по приложениям показывается предупреждение.
-- На macOS для TUN запрашиваются права администратора, когда они необходимы. Подготовленный бинарник может использовать выданные права; после его замены подтверждение может потребоваться снова.
-
-### Десктоп и Android
-
-- Системный трей, быстрые команды подключения, таймер сессии и статистика трафика на десктопе.
-- VPN-служба Android, виджеты рабочего стола со статусом подключения и импорт из буфера обмена.
-- Встроенная проверка скорости и уведомления о подключении на десктопе.
-
-### Оформление и языки
-
-- В настройках доступны системная, светлая, тёмная и OLED-темы и одиннадцать акцентных цветов.
-- Русский, английский и упрощённый китайский; язык переключается в настройках.
-
-## 🛡️ Приватность и проверка релиза
-
-- Нет встроенной телеметрии, аналитики и автоматической отправки отчётов о падениях.
-- Профили, подписки и учётные данные обрабатываются и хранятся в локальном каталоге данных приложения.
-- Работа DNS зависит от выбранных настроек и профиля провайдера. В готовых профилях сохраняется DNS-конфигурация провайдера.
-- Механизм обновления проверяет подписи файлов публичным ключом, встроенным в приложение.
-
-Minisign защищает загрузки механизма обновления. Windows-пакеты распространяются без подписи Authenticode; приложения macOS имеют подпись ad hoc и не проходят нотариализацию Apple. Поэтому ОС может показывать предупреждения безопасности. Перед установкой сверьте файл с опубликованными контрольными суммами.
-
-Пример: проверьте установщик Windows и сравните результат с `SHA256SUMS.txt`:
-
-```powershell
-(Get-FileHash Cloakwire_1.5.2_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-```
-
-## 🔧 Форматы ссылок на подключения
-
-| Протокол | Схемы ссылок | Совместимое ядро |
-|---|---|---|
+| Протокол | Формат ссылки | Совместимые ядра |
+| --- | --- | --- |
 | VLESS | `vless://` | sing-box / Xray |
 | VMess | `vmess://` | sing-box / Xray |
 | Trojan | `trojan://` | sing-box / Xray |
-| Shadowsocks | `ss://` | sing-box / Xray |
-| Hysteria 2 | `hy2://` / `hysteria2://` | sing-box |
+| Shadowsocks | `ss://` · `shadowsocks://` | sing-box / Xray |
+| Hysteria 2 | `hy2://` · `hysteria2://` | sing-box |
 | TUIC | `tuic://` | sing-box |
 
-Поддержка транспортов и правил зависит от ядра и профиля. Готовые профили проверяются в собственном формате ядра перед подключением.
+CloakWire принимает списки ссылок в виде текста или Base64, совместимые подписки Clash/Mihomo в формате YAML и готовые JSON-профили sing-box и Xray. Поддержка VLESS с REALITY, XHTTP и HTTPUpgrade зависит от ядра и параметров профиля. Перед сменой подключения CloakWire проверяет готовый профиль. Если проверка не пройдёт, в карточке ошибки появятся причина и подсказка.
 
-## 🛠️ Сборка из исходников
+## Конфиденциальность и обновления
 
-### Инструменты
+- CloakWire хранит настройки и профили на устройстве. В приложении нет встроенной аналитики и автоматической отправки отчётов о сбоях.
+- При запросе подписки провайдер получает идентификатор устройства в заголовке `X-HWID`. По умолчанию CloakWire создаёт отдельный UUID для каждой установки.
+- Если страну сервера определить не удалось, CloakWire может отправить его IPv4-адрес сервису `ip-api.com` по HTTP. Работа DNS зависит от настроек и профиля провайдера.
 
-- Node.js и npm. Для проверки инструментов выпуска проект использует Node.js 24.
-- Rust stable с установленным целевым target для нужной платформы.
-- Windows: Visual Studio C++ Build Tools и среда WebView2; Tauri упаковывает установщики с помощью NSIS/WiX.
-- macOS: Xcode Command Line Tools; для обеих архитектур установите Rust targets `aarch64-apple-darwin` и `x86_64-apple-darwin`.
-- Android: JDK 17, Android SDK platform 36 и build-tools, NDK `28.0.13004108`, Rust target `aarch64-linux-android`. Используйте Gradle wrapper из репозитория.
+### Как проверить скачанный файл
 
-### Бинарные зависимости
+Встроенный механизм обновления проверяет подписи Minisign. Для каждого пакета опубликован файл `.sig`. APK подписан релизным сертификатом Android. Установщики Windows распространяются без подписи Authenticode. В сборках macOS используется подпись ad hoc без нотариального заверения Apple.
 
-Чистый клон репозитория не содержит крупных бинарников ядер, библиотек Android и геоданных. Подготовьте их перед сборкой нативного приложения:
+Если вы скачали файл вручную, сравните его SHA-256 со строкой для этого файла в [SHA256SUMS.txt](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/SHA256SUMS.txt). Для проверки EXE откройте PowerShell в папке с установщиком и выполните команду.
 
-- `src-tauri/binaries/`: исполняемые файлы `sing-box` и `xray` с суффиксом целевой платформы; текущая конфигурация упаковки также требует `wintun.dll`.
-- Android: `app/libs/libbox.aar` и файлы `app/src/main/jniLibs/arm64-v8a/libxray.so`, `libhev-socks5-tunnel.so` внутри `src-tauri/gen/android/`.
-- Android: `geoip.dat` и `geosite.dat` в `src-tauri/gen/android/app/src/main/assets/`. Rust-библиотека компилируется из исходников сценарием выпуска.
+```powershell
+(Get-FileHash .\Cloakwire_1.6.0_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+```
 
-Подготовка ядер описана в [сценарии Xray](scripts/prepare-xray-sidecar.ps1), [workflow Android](.github/workflows/release-android.yml) и [workflow macOS](.github/workflows/release-macos.yml).
+## Сборка из исходников
 
-Файл `src-tauri/.cargo/config.toml` содержит пути конкретной Windows-машины. Настройте или переопределите их для своего окружения; сценарий полного выпуска берёт пути из локальной конфигурации и удаляет Windows-конфигурацию Cargo на Mac-хосте сборки.
+Интерфейс написан на React и TypeScript. Чтобы запустить тесты и собрать интерфейс, установите Node.js 24 и npm, затем выполните команды ниже.
 
-### Проверка интерфейса
-
-Эти команды проверяют и собирают интерфейс без компиляции нативного приложения:
-
-```bash
+```sh
 git clone https://github.com/markwhite7881-cpu/cloakwire.git
 cd cloakwire
 npm ci
@@ -165,33 +117,30 @@ npm test
 npm run build
 ```
 
-После подготовки инструментов и бинарных зависимостей используйте `npm run tauri:dev` для разработки десктопного приложения и `npm run tauri:build` для его релизной сборки.
+<details>
+<summary><strong>Сборка приложений с Rust и Tauri</strong></summary>
 
-### Полный выпуск для всех платформ
+Для релизных сборок используется Rust 1.96.0. Перед локальной сборкой проверьте пути в [настройках Cargo](src-tauri/.cargo/config.toml) и при необходимости замените их на свои.
 
-Полный сценарий запускается на Windows и собирает macOS удалённо по SSH. Скопируйте `scripts/release.local.example.psd1` в исключённый из Git файл `release.local.psd1`, укажите пути инструментов, ядер, ключей подписи и Mac-хоста. Путь `BuildRoot` должен содержать только ASCII-символы; приватные ключи и пароли храните вне Git.
+- Для [Windows](.github/workflows/release-windows.yml) нужны Visual Studio C++ Build Tools, WebView2 и файл `wintun.dll` для x64 в папке `src-tauri/binaries`.
+- Для [macOS](.github/workflows/release-macos.yml) установите Xcode Command Line Tools и добавьте в Rust целевую платформу `aarch64-apple-darwin` или `x86_64-apple-darwin`. Используйте конфигурацию из сценария сборки, чтобы исключить DLL для Windows.
+- Для [Android](.github/workflows/release-android.yml) используются JDK 17, SDK 36, NDK `28.0.13004108` и целевая платформа `aarch64-linux-android`. Сценарий готовит libbox, Xray, библиотеку туннеля HEV и базы GeoIP и GeoSite.
 
-Основная версия хранится в `src-tauri/tauri.conf.json`. Перед коммитом нового выпуска синхронизируйте метаданные пакетов, Rust и Android командой `npm run release:version -- set <version>`.
+[Скрипт подготовки ядер](scripts/prepare_core.py) скачивает и проверяет файлы для нужной платформы. Для Windows x64 выполните обе команды.
 
-Соберите отдельную утилиту подписи и укажите в `SignerPath` путь `.release-work/tools/release/tauri-signer.exe`:
-
-```powershell
-cargo build --release --manifest-path src-tauri/crates/tauri-signer/Cargo.toml --target-dir .release-work/tools
+```sh
+python scripts/prepare_core.py --engine sing-box --target x86_64-pc-windows-msvc
+python scripts/prepare_core.py --engine xray --target x86_64-pc-windows-msvc
 ```
 
-```powershell
-Copy-Item scripts/release.local.example.psd1 release.local.psd1
-# Настройте пути в release.local.psd1 перед продолжением.
-npm run release:check
-npm run release:test
-npm run release:build -- -CheckOnly
-npm run release:build
-```
+После подготовки зависимостей используйте `npm run tauri:dev` для запуска настольной версии в режиме разработки и `npm run tauri:build` для сборки. На macOS передайте целевую платформу и конфигурацию из сценария сборки.
 
-Перед `release:build` закоммитьте проверенные исходники и описание версии: все платформы собираются из одного чистого архива HEAD. Каждый запуск использует отдельные каталоги исходников, компиляции, установщиков и журналов. Семь пакетов подписываются и проверяются; публикация сначала создаёт черновик и сверяет хеши всех 18 загруженных файлов. Команда `npm run release:publish -- -DistPath <artifacts> -Publish` явно публикует проверенный черновик после отправки соответствующего Git-тега.
+</details>
 
-[Подробная инструкция выпуска](docs/RELEASE_WORKFLOW.md)
+### Выпуск через GitHub Actions
 
-## 📄 Лицензия
+[Сценарий релиза](.github/workflows/release.yml) собирает все платформы из ветки `main` при `scope=all`. Режим по умолчанию `mode=rehearsal` проверяет сборку и подпись без публикации. Для подготовки релиза выполните `npm run release:version -- set X.Y.Z`, обновите [CHANGELOG.md](CHANGELOG.md) и запустите `npm run release:check`. После отправки изменений в `main` выберите `mode=publish` и укажите точную версию. Настройка подписи и локальная сборка описаны в [руководстве по выпуску](docs/RELEASE_WORKFLOW.md).
 
-Исходный код приложения Cloakwire распространяется под лицензией **MIT**; см. [LICENSE](LICENSE). Встроенные ядра и сторонние библиотеки сохраняют собственные лицензии.
+## Лицензия
+
+Исходный код CloakWire распространяется по [лицензии MIT](LICENSE). Для встроенных ядер и сторонних библиотек действуют их собственные лицензии.

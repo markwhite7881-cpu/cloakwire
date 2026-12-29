@@ -1,163 +1,115 @@
 <div align="center">
 
-<img src="src-tauri/icons/icon.png" alt="Cloakwire Logo" width="112" />
+<img src="src-tauri/icons/icon.png" alt="CloakWire" width="84" />
 
-# Cloakwire
+# CloakWire
 
-**Cross-platform desktop & mobile VPN client powered by sing-box and Xray cores.**
+**An open-source VPN client for Windows, macOS and Android, powered by sing-box and Xray.**
 
-Windows · macOS · Android · Rust/Tauri & React · VLESS Reality · Hysteria 2 · TUIC · 0 Telemetry · Open Source
+[![Release](https://img.shields.io/github/v/release/markwhite7881-cpu/cloakwire?style=flat-square&color=10b981&label=Release)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest) [![Downloads](https://img.shields.io/github/downloads/markwhite7881-cpu/cloakwire/total?style=flat-square&color=3882c8&label=Downloads)](https://github.com/markwhite7881-cpu/cloakwire/releases) [![License](https://img.shields.io/github/license/markwhite7881-cpu/cloakwire?style=flat-square&color=64748b&label=License)](LICENSE)
 
-<br/>
+**English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/markwhite7881-cpu/cloakwire?style=for-the-badge&color=10b981)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/markwhite7881-cpu/cloakwire/total?style=for-the-badge&color=3b82f6)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Android-blueviolet?style=for-the-badge)](https://github.com/markwhite7881-cpu/cloakwire/releases/latest)
-[![License](https://img.shields.io/github/license/markwhite7881-cpu/cloakwire?style=for-the-badge&color=64748b)](LICENSE)
-
-<br/>
-
-**[ 🇬🇧 English ](README.md)** &nbsp;|&nbsp; **[ 🇷🇺 Русский ](README.ru.md)** &nbsp;|&nbsp; **[ 🇨🇳 简体中文 ](README.zh-CN.md)**
-
-<br/>
-
-<a href="screenshots/01-home.png"><picture>
+<p align="center">
+<a href="screenshots/hero-showcase.png">
+<picture>
   <source media="(max-width: 600px)" srcset="screenshots/01-home.png" />
-  <img src="screenshots/hero-showcase.png" alt="CloakWire Atlas home screen with the globe and connection controls" width="100%" />
-</picture></a>
+  <img src="screenshots/hero-showcase.png" alt="CloakWire 1.6.0 in Atlas with the connection globe, recent servers, live traffic and app routing" width="100%" />
+</picture>
+</a>
+</p>
 
 </div>
 
+## Download CloakWire 1.6.0
+
+| Platform | Download |
+| --- | --- |
+| **Windows** · x64 (Intel / AMD) | [EXE](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64-setup.exe) · [MSI](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64_en-US.msi) |
+| **macOS** · Apple Silicon (arm64) | [DMG](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_aarch64.dmg) · [ZIP](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_aarch64.app.zip) |
+| **macOS** · Intel (x86_64) | [DMG](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64.dmg) · [ZIP](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_x64.app.zip) |
+| **Android 7.0+** · arm64-v8a | [APK](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/Cloakwire_1.6.0_arm64-v8a.apk) |
+
+[All packages and signatures](https://github.com/markwhite7881-cpu/cloakwire/releases/tag/v1.6.0) · [SHA-256](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/SHA256SUMS.txt) · [Changelog](CHANGELOG.md)
+
+## What’s new in 1.6.0
+
+- Atlas has new layouts and transitions on desktop and Android. Open the server picker and search by name, country, two-letter country code or subscription name.
+- The bundled engines are now [sing-box-lx 1.14.12-lx.63](scripts/sing-box-core-assets.json) and [Xray 26.12.22](scripts/xray-core-assets.json). This release improves server checks and imports more Clash/Mihomo YAML profiles, Shadowsocks links and XHTTP configurations.
+
 <details>
-<summary><strong>View five screenshots from CloakWire 1.5.0</strong></summary>
+<summary><strong>View six screenshots of CloakWire 1.6.0</strong></summary>
 
-Select a screenshot to open it at full size.
+The desktop and Android screens use sample servers and simulated traffic. Select an image to open it at full size.
 
-**Windows and macOS**
-
-<p>
-  <a href="screenshots/01-home.png"><img src="screenshots/01-home.png" alt="Connected to Tokyo, with the globe, recent servers and traffic chart" width="380" /></a>
-  <a href="screenshots/02-servers.png"><img src="screenshots/02-servers.png" alt="Server list with personal profiles and subscriptions" width="380" /></a>
-  <a href="screenshots/03-config.png"><img src="screenshots/03-config.png" alt="Connection settings for the tunnel, proxy ports and DNS" width="380" /></a>
-  <a href="screenshots/04-routing.png"><img src="screenshots/04-routing.png" alt="Routing rules sending Firefox and Telegram through the VPN" width="380" /></a>
+<p align="center">
+  <a href="screenshots/01-home.png"><img src="screenshots/01-home.png" alt="Desktop connected to Tokyo with recent servers, traffic and the app routing summary" width="380" /></a>
+  <a href="screenshots/02-servers.png"><img src="screenshots/02-servers.png" alt="A subscription alongside four manually added servers" width="380" /></a>
 </p>
 
-**Android**
+<p align="center">
+  <a href="screenshots/03-config.png"><img src="screenshots/03-config.png" alt="Light theme, language, accent color and tunnel settings" width="380" /></a>
+  <a href="screenshots/04-routing.png"><img src="screenshots/04-routing.png" alt="Only Firefox and Telegram are selected for the VPN" width="380" /></a>
+</p>
 
-<p><a href="screenshots/05-android.png"><img src="screenshots/05-android.png" alt="Android connected to Tokyo, with the traffic chart and app routing summary" width="290" /></a></p>
+<p align="center">
+  <a href="screenshots/05-android.png"><img src="screenshots/05-android.png" alt="Android connected to Helsinki with live traffic and the session timer" width="255" /></a>
+  <a href="screenshots/06-search.png"><img src="screenshots/06-search.png" alt="Android search results for JP across manual servers and a subscription" width="255" /></a>
+</p>
 
 </details>
 
----
-
-## ⚡ Downloads (Windows 1.5.3 · macOS / Android 1.5.2)
-
-| Platform | Installer | Alternative | Architecture |
-|---|---|---|---|
-| **Windows** | [Download .exe](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/Cloakwire_1.5.3_x64-setup.exe) | [Download .msi](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/Cloakwire_1.5.3_x64_en-US.msi) | x64 (Intel / AMD) |
-| **macOS Apple Silicon** | [Download .dmg](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_aarch64.dmg) | [Download .app.zip](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_aarch64.app.zip) | arm64 (Apple Silicon) |
-| **macOS Intel** | [Download .dmg](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_x64.dmg) | [Download .app.zip](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_x64.app.zip) | x86_64 |
-| **Android** | [Download .apk](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/Cloakwire_1.5.2_arm64-v8a.apk) | — | arm64-v8a · Android 7.0+ |
-
-> 🔒 All packages have **Minisign** `.sig` files. SHA-256 checksums: [Windows 1.5.3](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.3/SHA256SUMS.txt) · [macOS / Android 1.5.2](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.5.2/SHA256SUMS.txt).
-
-## 🚀 What's new in 1.5.3
-
-- Fixed direct-access connectivity on Windows when ordinary DNS is unavailable: the default direct resolver now uses HTTPS.
-
-Windows-only update. macOS and Android remain on 1.5.2.
-
-[Full history](CHANGELOG.md) · [v1.5.3](https://github.com/markwhite7881-cpu/cloakwire/releases/tag/v1.5.3)
-
 ## Quick start
 
-Cloakwire is a client. You need your own server or a subscription from a provider.
+You need a server link or a subscription from your provider. CloakWire does not include VPN service.
 
-1. Download and install the package for your operating system from the table above.
-2. Add a server or subscription. Share links, Base64 link lists, Clash subscriptions and ready-made sing-box/Xray profiles are supported.
-3. Select a server or profile and connect. A ready-made profile is validated before an active connection is replaced; if validation fails, follow the error card's instructions.
+1. Install the package for your device. On macOS, choose the build that matches your Mac’s processor.
+2. Open **Servers → Add** and paste a server link or subscription URL. CloakWire detects the format automatically.
+3. On **Home**, open the server picker and choose a location. You can search for `JP` to find servers in Japan. Select **Connect**.
+4. If the system requests permission to create a VPN connection, review the prompt. On macOS, TUN may require administrator approval.
 
-## 🌟 Key features
+## Connections and routing
 
-### Dual engines and subscriptions
+- **Home** shows the last three servers, latency, session time and traffic. Start a speed test from the chart or check a single server in the full list.
+- **Windows and macOS** support TUN, system proxy and both together. Use the tray icon to connect or disconnect. For per-app routing, use **sing-box** with **TUN** or **Both**. Desktop Xray profiles do not support process rules.
+- **Android** uses the system VPN service. In **Routing**, send all apps, only selected apps or all except selected apps through the VPN. Import links from the clipboard and check connection status with home screen widgets.
+- **Routing** also supports domain and IP rules. Desktop presets include GeoIP lists such as Bypass RU. Rules in a provider profile can affect the final route.
+- **Settings** lets you enable automatic VPN recovery and switch between English, Russian and Simplified Chinese. Choose the system, light, dark or OLED theme and one of 11 accent colors.
 
-- **sing-box** is the default engine; **Xray** handles compatible Xray profiles.
-- Ready-made configurations use their declared engine. Validation errors are shown before connection.
-- Import individual links, manage subscriptions and refresh provider profiles.
+### Profiles and share links
 
-### Routing and connection modes
-
-- TUN and desktop system proxy modes; application and domain/IP rules, including GeoIP / Bypass RU.
-- Ready-made sing-box profiles retain provider DNS and routing settings when local GeoIP / Bypass RU rules are applied.
-- Route selected applications through VPN or directly. Availability depends on platform and engine; unsupported Xray application rules produce a warning.
-- On macOS, TUN requests administrator approval when needed. Prepared binaries can reuse granted permissions; replacing a binary may require approval again.
-
-### Desktop and Android
-
-- Desktop system tray, quick connection controls, session timer and traffic statistics.
-- Android VPN service, home screen widgets with connection status, and clipboard import.
-- Built-in speed test and desktop connection notifications.
-
-### Appearance and languages
-
-- Choose System, Light, Dark or OLED and any of eleven accent colors in Settings.
-- English, Russian and Simplified Chinese; switch languages in Settings.
-
-## 🛡️ Privacy and release verification
-
-- No built-in telemetry, analytics or automatic crash-report uploads.
-- Profiles, subscriptions and credentials are processed and stored in the local application data directory.
-- DNS behavior depends on the selected settings and provider profile. Ready-made profiles preserve provider DNS configuration.
-- The updater checks release signatures using the public key embedded in the application.
-
-Minisign protects updater downloads. Windows packages are distributed without Authenticode signing; macOS apps use ad hoc signing and are not Apple-notarized. Operating-system security prompts may therefore appear. Verify the download against the published checksums before installing.
-
-Example: check the Windows installer and compare the result with `SHA256SUMS.txt`:
-
-```powershell
-(Get-FileHash Cloakwire_1.5.2_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-```
-
-## 🔧 Share-link formats
-
-| Protocol | Link schemes | Compatible engine |
-|---|---|---|
+| Protocol | Link format | Compatible engines |
+| --- | --- | --- |
 | VLESS | `vless://` | sing-box / Xray |
 | VMess | `vmess://` | sing-box / Xray |
 | Trojan | `trojan://` | sing-box / Xray |
-| Shadowsocks | `ss://` | sing-box / Xray |
-| Hysteria 2 | `hy2://` / `hysteria2://` | sing-box |
+| Shadowsocks | `ss://` · `shadowsocks://` | sing-box / Xray |
+| Hysteria 2 | `hy2://` · `hysteria2://` | sing-box |
 | TUIC | `tuic://` | sing-box |
 
-Transport and routing support depends on the engine and profile. Ready-made profiles are checked in the engine's native format before connection.
+CloakWire accepts plain and Base64-encoded link lists, compatible Clash/Mihomo YAML subscriptions and ready-made sing-box or Xray JSON profiles. Support for options such as VLESS with REALITY, XHTTP and HTTPUpgrade depends on the engine and profile. CloakWire validates ready-made profiles before replacing a connection. If a check fails, the error card explains what to try next.
 
-## 🛠️ Building from source
+## Privacy and updates
 
-### Toolchains
+- CloakWire stores profiles and settings locally. It has no built-in analytics or automatic crash reporting.
+- Subscription requests send the provider a device identifier (`X-HWID`). By default, CloakWire generates a separate UUID for each installation.
+- When the server’s country is unknown, CloakWire may send its IPv4 address to `ip-api.com` over HTTP. DNS behavior depends on the settings and the provider profile.
 
-- Node.js and npm. The release tooling checks run with Node.js 24.
-- Rust stable with the target for the platform being built.
-- Windows: Visual Studio C++ Build Tools and the WebView2 runtime; Tauri packages releases with NSIS/WiX.
-- macOS: Xcode Command Line Tools; install both `aarch64-apple-darwin` and `x86_64-apple-darwin` Rust targets to build both architectures.
-- Android: JDK 17, Android SDK platform 36 and build-tools, NDK `28.0.13004108`, and Rust target `aarch64-linux-android`. Use the checked-in Gradle wrapper.
+### Verify a download
 
-### Binary inputs
+The in-app updater verifies Minisign signatures. Each package has a matching `.sig` file. The Android APK is signed with the release certificate. Windows installers lack Authenticode signatures. The macOS builds use ad hoc signing without Apple notarization.
 
-A clean clone does not include the large engine binaries, Android libraries or geodata. Stage these before building the native app:
+For a manual download, compare the file’s SHA-256 hash with the matching entry in [SHA256SUMS.txt](https://github.com/markwhite7881-cpu/cloakwire/releases/download/v1.6.0/SHA256SUMS.txt). On Windows, run this command in the folder containing the EXE.
 
-- `src-tauri/binaries/`: target-specific `sing-box` and `xray` executables; the current bundle configuration also requires `wintun.dll`.
-- Android: `app/libs/libbox.aar` and `app/src/main/jniLibs/arm64-v8a/libxray.so`, `libhev-socks5-tunnel.so` under `src-tauri/gen/android/`.
-- Android: `geoip.dat` and `geosite.dat` in `src-tauri/gen/android/app/src/main/assets/`. The Rust library is compiled from source by the release driver.
+```powershell
+(Get-FileHash .\Cloakwire_1.6.0_x64-setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+```
 
-For engine preparation, see the [Xray helper](scripts/prepare-xray-sidecar.ps1), [Android build workflow](.github/workflows/release-android.yml) and [macOS build workflow](.github/workflows/release-macos.yml).
+## Build from source
 
-The checked-in `src-tauri/.cargo/config.toml` contains host-specific Windows paths. Adjust or override them for your machine; the cross-platform release driver configures the paths from a local settings file and removes this Windows-specific configuration on the Mac build host.
+The interface uses React and TypeScript. To test and build it with Node.js 24 and npm, run the following commands.
 
-### Frontend checks
-
-These commands check and build the interface without compiling the native application:
-
-```bash
+```sh
 git clone https://github.com/markwhite7881-cpu/cloakwire.git
 cd cloakwire
 npm ci
@@ -165,33 +117,30 @@ npm test
 npm run build
 ```
 
-With the toolchains and native inputs prepared, use `npm run tauri:dev` for desktop development and `npm run tauri:build` for a desktop release package.
+<details>
+<summary><strong>Native builds with Rust and Tauri</strong></summary>
 
-### Full cross-platform release
+Release builds use Rust 1.96.0. Review the machine-specific paths in [Cargo configuration](src-tauri/.cargo/config.toml) before building locally.
 
-The complete release driver runs on Windows and builds macOS remotely over SSH. Copy `scripts/release.local.example.psd1` to the ignored `release.local.psd1` and set your toolchain, engine, signing and Mac-host paths. Use an ASCII-only `BuildRoot`; keep private keys and passwords out of Git.
+- [Windows](.github/workflows/release-windows.yml) requires Visual Studio C++ Build Tools, WebView2 and the x64 `wintun.dll` in `src-tauri/binaries`.
+- [macOS](.github/workflows/release-macos.yml) requires Xcode Command Line Tools and the Rust target `aarch64-apple-darwin` or `x86_64-apple-darwin`. Use the workflow’s bundle configuration to exclude the Windows DLL.
+- [Android](.github/workflows/release-android.yml) uses JDK 17, SDK 36, NDK `28.0.13004108` and `aarch64-linux-android`. The workflow prepares libbox, Xray, the HEV tunnel library and the GeoIP and GeoSite databases.
 
-The canonical version is in `src-tauri/tauri.conf.json`. Use `npm run release:version -- set <version>` to synchronize package, Rust and Android metadata before committing a new release.
+The [core preparation script](scripts/prepare_core.py) downloads and checks the binaries for each target. For Windows x64, run both commands.
 
-Build the standalone signing tool, then set `SignerPath` to `.release-work/tools/release/tauri-signer.exe`:
-
-```powershell
-cargo build --release --manifest-path src-tauri/crates/tauri-signer/Cargo.toml --target-dir .release-work/tools
+```sh
+python scripts/prepare_core.py --engine sing-box --target x86_64-pc-windows-msvc
+python scripts/prepare_core.py --engine xray --target x86_64-pc-windows-msvc
 ```
 
-```powershell
-Copy-Item scripts/release.local.example.psd1 release.local.psd1
-# Set local paths in release.local.psd1 before continuing.
-npm run release:check
-npm run release:test
-npm run release:build -- -CheckOnly
-npm run release:build
-```
+Once the native dependencies are in place, use `npm run tauri:dev` for desktop development and `npm run tauri:build` for packaging. For macOS, pass the target and configuration from the workflow.
 
-Commit the reviewed source and release notes before `release:build`: all platforms are built from one clean HEAD archive. Every run gets separate source, target, artifact and log directories. The seven packages are signed and validated; publication first creates a draft and checks all 18 uploaded asset digests. `npm run release:publish -- -DistPath <artifacts> -Publish` explicitly promotes the verified draft after the matching Git tag has been pushed.
+</details>
 
-[Detailed release guide (Russian)](docs/RELEASE_WORKFLOW.md)
+### Releases via GitHub Actions
 
-## 📄 License
+The [release workflow](.github/workflows/release.yml) builds all platforms from `main` with `scope=all`. Its default `mode=rehearsal` checks packaging and signing without publishing. To prepare a release, run `npm run release:version -- set X.Y.Z`, update [CHANGELOG.md](CHANGELOG.md) and run `npm run release:check`. After the changes land on `main`, use `mode=publish` with the exact version. The [release guide](docs/RELEASE_WORKFLOW.md) covers signing and the local build option in Russian.
 
-Cloakwire application source is distributed under the **MIT License**; see [LICENSE](LICENSE). Bundled engines and third-party libraries retain their respective licenses.
+## License
+
+CloakWire’s source code is available under the [MIT License](LICENSE). Bundled engines and libraries retain their own licenses.
