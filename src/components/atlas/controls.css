@@ -243,11 +243,6 @@
 .atlas-notes { border-block: 1px solid var(--atlas-line); }
 .atlas-panel { min-width: 0; border: 1px solid var(--atlas-line); border-radius: 8px; background: var(--atlas-tile); color: var(--atlas-ink); }
 .atlas-traffic .atlas-history { border: 0; padding: 0; border-radius: 0; background: transparent; }
-.atlas-page .atlas-heading-icon { width: 24px; height: 26px; border: 0; border-radius: 0; background: transparent; }
-.atlas-page .atlas-section { border: 0; border-radius: 0; background: transparent; }
-.atlas-page .atlas-section-head { border-bottom: 1px solid var(--atlas-line); }
-.atlas-page .atlas-section-head, .atlas-page .atlas-section-body { padding-inline: 0; }
-.atlas-page .atlas-section-body { padding-top: 10px; }
 .atlas-overlay :is(.atlas-choice,.atlas-input,.atlas-button):focus-visible {
   outline: 2px solid var(--accent-badge-text); outline-offset: 2px;
 }

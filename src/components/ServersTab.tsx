@@ -1,5 +1,6 @@
+import { MotionList } from "./atlas/MotionList";
 import { AtlasHeading } from "@/components/atlas/AtlasHeading";
-import { manualProfileHint } from "@/lib/manualProfileHint";
+import { duplicateHints } from "@/lib/manualProfileHint";
 import { useState } from "react";
 import { Plus, Server, Trash2 } from "lucide-react";
 import { Button } from "@/components/Button";
@@ -70,10 +71,14 @@ export function ServersTab({
         item.profile.kind === "manual",
     );
 
+  const hints = duplicateHints(manualProfiles.map(({profile}) => ({
+    id:profile.id, label:profileLabel(profile.outbound)
+  })));
+
   return (
     <div className="atlas-page atlas-catalog">
       <AtlasHeading icon={Server} title={t("servers.title")} meta={<span className="atlas-count">{profiles.length}</span>}
-        actions={<Button size="sm" variant="outline" aria-haspopup="dialog" onClick={onOpenImport}>
+        actions={<Button size="sm" variant="default" aria-haspopup="dialog" onClick={onOpenImport}>
           <Plus size={15}/>{t("common.add")}</Button>}/>
 
       <div className="atlas-directory">
@@ -123,20 +128,20 @@ export function ServersTab({
               {t("servers.noCustomServers")}
             </div>
           ) : (
-            <div className="space-y-2">
+            <MotionList className="space-y-2">
               {manualProfiles.map(({ profile, index }) => (
                 <ProfileCard
                   key={profile.id ?? `manual-${index}`}
                   outbound={profile.outbound}
                   manualId={profile.id}
-                  identityHint={profile.id ? manualProfileHint(profile.id,manualProfiles.flatMap(p=>p.profile.id?[p.profile.id]:[])) : undefined}
+                  identityHint={profile.id ? hints.get(profile.id) : undefined}
                   geoipByIp={geoipByIp}
                   onRemove={() => {
                     if (window.confirm(t("servers.removeConfirm", { name: profileLabel(profile.outbound) }))) onRemove(index);
                   }}
                 />
               ))}
-            </div>
+            </MotionList>
           )}
         </CardContent>
       </Card>

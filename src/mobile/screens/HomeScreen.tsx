@@ -1,4 +1,6 @@
 import { ServerCheck } from "@/components/ServerCheck";
+import { MotionList } from "@/components/atlas/MotionList";
+import { MotionDisclosure } from "@/components/atlas/MotionDisclosure";
 import { ServerLatency } from "@/components/ServerLatency";
 import { ConnectionControl } from "@/components/atlas/ConnectionControl";
 import { sameProfileRef, type ProfileRef } from "@/lib/connectionHealth";
@@ -17,7 +19,8 @@ import {
   Shield,
 } from "lucide-react";
 import { formatDuration } from "@/hooks/useSessionTimer";
-import { FlagIcon } from "@/components/FlagIcon";
+import { ServerSearch, useServerMatch } from "@/components/atlas/ServerSearch";
+import { FlagIcon, flagLabel } from "@/components/FlagIcon";
 import { ConnectionErrorCard } from "@/components/ConnectionErrorCard";
 import { useSessionTraffic } from "@/components/SessionTraffic";
 import { useServerLatency } from "@/hooks/useServerLatency";
@@ -30,10 +33,9 @@ import { loadExpandedSubscriptions, saveExpandedSubscriptions } from "@/lib/expa
 import { recentBundleKey, recentProfileKey, type ServerGroup } from "../lib/serverGrouping";
 import { buildHomeServerCatalog } from "../lib/homeServerCatalog";
 import type { VpnConnection } from "../useVpnConnection";
-import { summarizeRoutingPolicy } from "../lib/mobileUi";
+
 import { AddSubscriptionSheet } from "../components/AddSubscriptionSheet";
 import { Sheet } from "../components/Sheet";
-import { formatMs } from "../lib/format";
 import { triggerHaptic } from "../lib/haptics";
 import { useI18n } from "@/lib/i18n";
 
@@ -91,6 +93,8 @@ export function HomeScreen({
   onAddLinks?: (outbounds: Outbound[]) => Promise<boolean>;
 }) {
   const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const matchesSearch = useServerMatch(query);
   const [serverPickerOpen, setServerPickerOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
 
@@ -168,20 +172,20 @@ export function HomeScreen({
 
   const serverLine = activeBundle
     ? activeBundle.childName
-    : !selectedSupported
-      ? "Auto (best latency)"
-      : profileLabel(selectedSupported);
+    : selectedSupported ? profileLabel(selectedSupported)
+    : profiles.length ? t("servers.autoBestLatency") : t("home.selectServer");
 
   const connectedName = vpn.profileName?.trim() || (vpn.engine === "xray" ? "Xray" : "sing-box");
   const differentOwner = !!(vpn.source && selectedRef && !sameProfileRef(vpn.source.profile_ref, selectedRef));
   const actualName = vpn.profileName?.trim();
   const showActive = isRunning && (differentOwner || (actualName && actualName !== serverLine));
 
-  const routingSummary = summarizeRoutingPolicy(
-    settings.routing.final_outbound,
-    settings.routing.tun_app_mode,
-    settings.routing.tun_app_list ?? [],
-  );
+  const { final_outbound, tun_app_mode, tun_app_list } = settings.routing;
+  const route = t(final_outbound === "auto" ? "routing.autoModeTitle" :
+    final_outbound === "direct" ? "routing.directModeTitle" : "routing.globalModeTitle");
+  const apps = t(tun_app_mode === "include" ? "routing.onlySelectedApps" :
+    tun_app_mode === "exclude" && tun_app_list?.length ? "routing.allExceptSelectedApps" : "routing.allApps");
+  const routingSummary = route + " · " + apps;
   const serverCatalog = buildHomeServerCatalog(groups, selectedIndex);
 
   const uptimeSecs =
@@ -266,6 +270,14 @@ export function HomeScreen({
     }
     return rows;
   },[blocks,geoipByIp]);
+  const pickerBlocks = !query.trim() || !serverPickerOpen ? blocks : blocks.flatMap<ServerBlock>(block => {
+    if (block.type === "bundle") {
+      const children = block.children.filter(c => matchesSearch(c.name, locations.get(recentBundleKey(block.id,c.key))?.country ?? "", block.label));
+      return children.length ? [{ ...block, children }] : [];
+    }
+    const entries = block.entries.filter(e => matchesSearch(profileLabel(e.profile), locations.get(recentProfileKey(block.id,e) ?? "")?.country ?? "", block.label));
+    return entries.length ? [{ ...block, entries }] : [];
+  });
   const pickedKey=activeBundle ? recentBundleKey(activeBundle.subscriptionId, activeBundle.childKey) :
     [...locations].find(([,row])=>row.index===selectedIndex)?.[0];
   const countries=[...new Set([...locations.values()].map(r=>r.country).filter(c=>/^[A-Z]{2}$/.test(c)))].sort().join(" ");
@@ -274,15 +286,20 @@ export function HomeScreen({
   const code=knownCountries.size===1 ? matches[0].country : flagForProfile({tag:connectedName,geoipByIp}).code;
   const pickedCountry = activeBundle ? locations.get(pickedKey ?? "")?.country : flag?.code;
   const recentRows=recent.filter(key=>locations.has(key));
+  const empty = totalServersCount === 0 && !activeBundle;
+  const addServer = onAddSub && onAddLinks ? () => setAddSheetOpen(true) : onOpenServers;
   return (
-    <div className="flex flex-col gap-3 p-4 pb-8">
-      <AtlasGlobe countries={countries} running={isRunning} country={/^[A-Z]{2}$/.test(code)?code:null} bytesPerSecond={(current?.down_bps??0)+(current?.up_bps??0)} />
+    <div className="atlas-home">
+      <AtlasGlobe countries={countries} running={isRunning} statusKnown={vpn.ready} runId={vpn.runId} country={/^[A-Z]{2}$/.test(code)?code:null} bytesPerSecond={(current?.down_bps??0)+(current?.up_bps??0)} />
       <div className="atlas-panel atlas-connection-panel relative flex min-w-0 flex-col gap-2 overflow-clip p-4">
         {/* Top Active Server Selector Pill */}
         <div className="relative z-10 flex w-full items-center justify-between gap-2">
-          <button
+          {empty ? <Button className="atlas-server-trigger atlas-add-first" onClick={addServer}>
+            <Plus size={18} />{t("servers.addServer")}
+          </Button> : <button
             type="button"
-            onClick={() => setServerPickerOpen(true)}
+            aria-haspopup="dialog" aria-expanded={serverPickerOpen}
+            onClick={() => { setQuery(""); setServerPickerOpen(true); }}
             className="atlas-server-trigger"
           >
             {pickedCountry && /^[A-Z]{2}$/.test(pickedCountry) ? (
@@ -290,42 +307,40 @@ export function HomeScreen({
             ) : (
               <Globe size={15} aria-hidden="true"/>
             )}
-            <span className="truncate font-medium text-foreground">{serverLine}</span>
+            <span className="truncate font-medium text-foreground">{flagLabel(serverLine,pickedCountry)}</span>
             <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-          </button>
-
+          </button>}
         </div>
         <ConnectionControl running={isRunning} transition={isTransition}
-          duration={uptimeSecs == null ? null : formatDuration(uptimeSecs)} disabled={vpn.busy || isTransition || !vpn.ready}
+          duration={uptimeSecs == null ? null : formatDuration(uptimeSecs)} disabled={vpn.busy || isTransition || !vpn.ready || (!isRunning && !activeBundle && !profiles.length)}
           onToggle={() => { triggerHaptic("medium"); if (isRunning) void vpn.disconnect(); else void onConnect(); }} />
         {showActive && <p className="atlas-active-note">
           {actualName && actualName !== serverLine ? t("home.via")+" "+actualName : t("atlas.otherActive")}
         </p>}
-        {!activeBundle && !profiles.length && <Button variant="outline" size="sm" onClick={onAddSub && onAddLinks ? () => setAddSheetOpen(true) : onOpenServers}>{t("servers.addServer")}</Button>}
         {connectionError && <ConnectionErrorCard key={connectionError} error={connectionError} onDismiss={vpn.clearError} actions={errorActions} />}
       </div>
       <RecoveryNotice />
       {recentRows.length>0 && <section className="atlas-recent" aria-label={t("atlas.recent")}><h2 className="text-xs text-muted-foreground">{t("atlas.recent")}</h2>
-        <div className="divide-y divide-border">{recentRows.map(key=>{
+        <MotionList className="divide-y divide-border">{recentRows.map(key=>{
           const row=locations.get(key)!;
           const profile = row.index != null ? profiles[row.index] : undefined;
           const ms = row.bundle ? childLatency.get(row.bundle.subscriptionId + ":" + row.bundle.childKey)
             : profile && isSupported(profile) ? latencyState.byTag.get(profile.tag) : undefined;
-          return <button type="button" key={key} aria-pressed={key===pickedKey}
+          return <button type="button" key={key} data-atlas-choice={key} aria-pressed={key===pickedKey}
             className="atlas-pick-row" onClick={()=>{
               if (key === pickedKey) return;
               triggerHaptic("selection");
               if(row.bundle)void onSelectBundleChild(row.bundle);else if(row.index!=null)onSelect(row.index);
-            }}><FlagIcon code={row.country} size={15}/><span className="min-w-0 flex-1 truncate">{row.name}</span><ServerLatency ms={ms} /></button>;
-        })}</div>
+            }}><FlagIcon code={row.country} size={15}/><span className="min-w-0 flex-1 truncate">{flagLabel(row.name,row.country)}</span><ServerLatency ms={ms} /></button>;
+        })}</MotionList>
       </section>}
 
       <HomeTraffic key={JSON.stringify([vpn.since,vpn.state,vpn.runId,pickedKey])} samples={traffic.samples} current={current}
         vpnActive={isRunning} activeProfileName={isRunning?connectedName:null} androidRunId={vpn.runId ?? null}
         testDisabled={!vpn.ready || vpn.busy || (vpn.state !== "running" && vpn.state !== "stopped")}/>
 
-      {/* ─── Bento 3: Per-App Routing Summary ─────────────────────── */}
-      <div className="atlas-panel atlas-home-section flex flex-col justify-between p-4">
+      {/* The full policy editor is one tap away. */}
+      <div className="atlas-panel atlas-home-section atlas-mobile-routing flex flex-col justify-between p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <Shield className="h-3.5 w-3.5 text-theme-accent" />
@@ -346,7 +361,7 @@ export function HomeScreen({
           <p className="text-xs text-muted-foreground leading-relaxed" title={routingSummary}>
             {routingSummary}
           </p>
-          {!!settings.routing.tun_app_list?.length && <span className="break-all text-xs text-muted-foreground">{settings.routing.tun_app_list.join(" · ")}</span>}
+          {!!settings.routing.tun_app_list?.length && <span className="line-clamp-2 break-words text-xs text-muted-foreground">{settings.routing.tun_app_list.join(" · ")}</span>}
         </button>
       </div>
 
@@ -364,7 +379,7 @@ export function HomeScreen({
             type="button"
             onClick={() => setAddSheetOpen(true)}
 
-            title="Add server or subscription"
+            title={t("servers.addServer")}
           >
             <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
             <span>{t("common.add")}</span>
@@ -406,14 +421,14 @@ export function HomeScreen({
                   </button>
                 )}
 
-                {isExpanded && (
+                <MotionDisclosure open={isExpanded}>{
                   block.type === "bundle" ? (
                     block.children.length === 0 ? (
                       <p className="px-1 py-2 text-xs text-muted-foreground">
                         {t("servers.noServersLoaded")}
                       </p>
                     ) : (
-                      <ul className="divide-y divide-border">
+                      <MotionList as="ul" className="divide-y divide-border">
                         {block.children.map((child) => {
                           const isSel =
                             !!activeBundle &&
@@ -422,7 +437,7 @@ export function HomeScreen({
                           const latency = childLatency.get(`${block.id}:${child.key}`);
                           return (
                             <li className="atlas-server-entry" key={`home-bundle-${block.id}-${child.key}`}>
-                              <button aria-pressed={isSel}
+                              <button data-atlas-choice={recentBundleKey(block.id, child.key)} aria-pressed={isSel}
                                 type="button"
                                 onClick={() => {
                                   triggerHaptic("selection");
@@ -456,20 +471,20 @@ export function HomeScreen({
                                     </span>
                                   )}
                                 </span>
-                                <LatencyBadge ms={latency} />
+                                <ServerLatency ms={latency} />
                               </button>
                               <ServerCheck profileRef={{kind:"ready",subscription_id:block.id,child_key:child.key}} />
                             </li>
                           );
                         })}
-                      </ul>
+                      </MotionList>
                     )
                   ) : block.entries.length === 0 ? (
                     <p className="px-1 py-2 text-xs text-muted-foreground">
                       {t("servers.noServersLoaded")}
                     </p>
                   ) : (
-                    <ul className="divide-y divide-border">
+                    <MotionList as="ul" className="divide-y divide-border">
                       {block.entries.map((entry) => {
                         const profile = entry.profile;
                         const supported = isSupported(profile);
@@ -482,7 +497,7 @@ export function HomeScreen({
                         const latency = supported ? latencyState.byTag.get(profile.tag) : undefined;
                         return (
                           <li className="atlas-server-entry" key={entry.manualId ?? `home-server-${entry.profileIndex}`}>
-                            <button aria-pressed={entry.selected}
+                            <button data-atlas-choice={recentProfileKey(block.id, entry)} aria-pressed={entry.selected}
                               type="button"
                               onClick={() => {
                                 if (supported) {
@@ -512,7 +527,7 @@ export function HomeScreen({
 
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium text-foreground">
-                                  {profileLabel(profile)}
+                                  {flagLabel(profileLabel(profile),code)}
                                 </span>
                                 <ProfileHealthBadge profileIndex={entry.profileIndex}/>
                                 <span className="block truncate font-mono text-[11px] text-muted-foreground/80">
@@ -520,15 +535,15 @@ export function HomeScreen({
                                 </span>
                               </span>
 
-                              <LatencyBadge ms={latency} />
+                              <ServerLatency ms={latency} />
                             </button>
                             {supported && <ServerCheck profileIndex={entry.profileIndex} />}
                           </li>
                         );
                       })}
-                    </ul>
+                    </MotionList>
                   )
-                )}
+                }</MotionDisclosure>
               </div>
             );
           })}
@@ -542,7 +557,9 @@ export function HomeScreen({
         title={t("home.selectServer")}
       >
         <div className="space-y-3 pb-4">
-          <button aria-pressed={selectedIndex === -1}
+          <ServerSearch value={query} onChange={setQuery} />
+          {!pickerBlocks.length && query.trim() && <p className="atlas-no-matches" role="status">{t("servers.noServersMatch")}</p>}
+          <button hidden={!!query.trim() || !profiles.length} aria-pressed={selectedIndex === -1 && !activeBundle}
             type="button"
             onClick={() => {
               onSelect(-1);
@@ -554,12 +571,11 @@ export function HomeScreen({
               ∞
             </span>
             <div className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">Auto (best latency)</span>
-              <span className="block text-[11px] text-muted-foreground">urltest</span>
+              <span className="block text-sm font-medium">{t("servers.autoBestLatency")}</span>
             </div>
           </button>
 
-          {blocks.map((block) => (
+          {pickerBlocks.map((block) => (
             <div key={`sheet-block-${block.id}`} className="space-y-1.5 pt-1">
               <p className="px-1 text-[11px] text-muted-foreground">
                 {block.label}
@@ -573,7 +589,7 @@ export function HomeScreen({
                       activeBundle.childKey === child.key;
                     const latency = childLatency.get(`${block.id}:${child.key}`);
                     return (
-                      <button aria-pressed={isSel}
+                      <button data-atlas-choice={recentBundleKey(block.id, child.key)} aria-pressed={isSel}
                         key={`sheet-child-${child.key}`}
                         type="button"
                         onClick={() => {
@@ -587,9 +603,9 @@ export function HomeScreen({
                         }}
                         className="atlas-pick-row"
                       >
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{child.name}</span>
-                        <LatencyBadge ms={latency} />
-                        <span className="text-[10px] text-muted-foreground/70">{child.engine}</span>
+                        <FlagIcon code={locations.get(recentBundleKey(block.id,child.key))?.country ?? "??"} size={18}/>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{flagLabel(child.name,locations.get(recentBundleKey(block.id,child.key))?.country)}</span>
+                        <ServerLatency ms={latency} />
                       </button>
                     );
                   })}
@@ -606,7 +622,7 @@ export function HomeScreen({
                     });
                     const latency = supported ? latencyState.byTag.get(profile.tag) : undefined;
                     return (
-                      <button aria-pressed={entry.selected}
+                      <button data-atlas-choice={recentProfileKey(block.id, entry)} aria-pressed={entry.selected}
                         key={entry.manualId ?? `sheet-entry-${entry.profileIndex}`}
                         type="button"
                         onClick={() => {
@@ -624,9 +640,8 @@ export function HomeScreen({
                         ) : (
                           <span className="text-sm">🌐</span>
                         )}
-                        <span className="min-w-0 flex-1 text-sm font-medium"><span className="block truncate">{profileLabel(profile)}</span><ProfileHealthBadge profileIndex={entry.profileIndex}/></span>
-                        <LatencyBadge ms={latency} />
-                        <span className="text-[10px] text-muted-foreground/70">{profile.protocol}</span>
+                        <span className="min-w-0 flex-1 text-sm font-medium"><span className="block truncate">{flagLabel(profileLabel(profile),code)}</span><ProfileHealthBadge profileIndex={entry.profileIndex}/></span>
+                        <ServerLatency ms={latency} />
                       </button>
                     );
                   })}
@@ -647,28 +662,5 @@ export function HomeScreen({
         />
       )}
     </div>
-  );
-}
-
-/** 60 FPS Canvas LERP Smooth Speed Wave for Mobile */
-function LatencyBadge({ ms }: { ms: number | undefined }) {
-  if (ms == null) return null;
-  const tone = ms < 250 ? "fast" : ms < 700 ? "medium" : "slow";
-  const toneClass =
-    tone === "fast"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-      : tone === "medium"
-        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-        : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400";
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] tabular-nums shrink-0",
-        toneClass,
-      )}
-    >
-      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
-      {formatMs(ms)}
-    </span>
   );
 }

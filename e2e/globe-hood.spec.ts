@@ -49,6 +49,31 @@ test("the hood follows the session and the timer appears to the right of a stati
   await verify();
 });
 
+
+test("a newly confirmed visible session emits one short seam burst", async ({page}, info) => {
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.addInitScript(() => {
+    const original = Element.prototype.animate;
+    (window as any).sparkCount = 0;
+    Element.prototype.animate = function(...args) {
+      if (this.matches(".atlas-seam-sparks circle")) (window as any).sparkCount++;
+      return original.apply(this,args);
+    };
+  });
+  const {mobile,verify}=await openFixture(page,info,{tab:"home",selectedFirst:true,mobileLifecycle:true});
+  await expect(page.locator(".atlas-scene")).toHaveAttribute("data-visible","");
+  if(mobile) await page.waitForFunction(()=>!!(window as any).statusListener);
+  else await page.waitForFunction(()=>(window as any).nativeCalls.includes("get_status"));
+  await setSession(page,mobile,true);
+  await expect.poll(()=>page.evaluate(()=>(window as any).sparkCount)).toBe(6);
+  const nav=mobile?page.locator(".atlas-bottom-nav button"):page.getByRole("tab");
+  await nav.nth(1).click();
+  await nav.first().click();
+  await expect(page.locator(".atlas-hood-stage")).toHaveAttribute("data-hood","on");
+  expect(await page.evaluate(()=>(window as any).sparkCount)).toBe(6);
+  await verify();
+});
+
 test("the cowl reverses mid-flight and honours the motion preference", async ({page}, info) => {
   test.skip(info.project.name !== "mobile", "Mobile status events allow a deterministic reversal within one frame.");
   const {verify} = await openFixture(page, info, {tab:"home", selectedFirst:true, mobileLifecycle:true});

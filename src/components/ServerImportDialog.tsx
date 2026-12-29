@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { openPanel } from "./atlas/panelMotion";
 import { Link2, Loader2, Trash2, X } from "lucide-react";
 import { Button } from "./Button";
 import { useI18n } from "@/lib/i18n";
@@ -20,9 +21,11 @@ export function ServerImportDialog({ value, busy, failures, error, onChange, onS
   const input = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const node = dialog.current!;
+    const trigger = document.activeElement;
     node.showModal();
+    const exit = openPanel(node, trigger);
     input.current?.focus();
-    return () => node.close();
+    return () => { exit(); node.close(); };
   }, []);
 
   return <dialog ref={dialog} aria-labelledby="server-import-title" className="atlas-dialog atlas-import-dialog atlas-server-dialog"

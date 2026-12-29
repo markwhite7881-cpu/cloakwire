@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Check, Copy, Eye, EyeOff, Globe2, Server, X } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
-import { FlagIcon } from "./FlagIcon";
+import { FlagIcon, flagLabel } from "./FlagIcon";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { flagForProfile } from "@/lib/flags";
@@ -219,7 +219,7 @@ export function ProfileCard({ outbound, geoipByIp, onRemove, identityHint, manua
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium" title={name}>
-              {name} {identityHint && <span className="font-mono text-xs text-muted-foreground">{identityHint}</span>}
+              {flagLabel(name,flag.code)} {identityHint && <span className="font-mono text-xs text-muted-foreground">{identityHint}</span>}
             </span>
             <Badge variant={variant} >
               {protocolTag(outbound)}

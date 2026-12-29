@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { animateAtlas } from "./motion";
+
 const shell = "M160 8 C127 18 99 40 79 71 C61 95 48 115 35 136 C21 155 13 172 15 191 C18 225 46 252 83 275 C110 292 139 305 160 312 C181 305 210 292 237 275 C274 252 302 225 305 191 C307 172 299 155 285 136 C272 115 259 95 241 71 C221 40 193 18 160 8Z";
 const opening = "M160 61 C132 72 98 101 67 124 C58 145 57 165 63 184 C72 215 98 245 125 269 L160 291 L195 269 C222 245 248 215 257 184 C263 165 262 145 253 124 C222 101 188 72 160 61Z";
 const crown = "M160 8 C127 18 99 40 79 71 C61 95 48 115 35 136 C24 152 18 165 15 183 C27 160 45 145 67 124 C98 101 132 72 160 61 C188 72 222 101 253 124 C275 145 293 160 305 183 C302 165 296 152 285 136 C272 115 259 95 241 71 C221 40 193 18 160 8Z";
@@ -15,19 +17,26 @@ function ramp(t: number, start: number, end: number) {
 
 // A folded cowl sits below the globe. Its rear rises first; the brow rolls over
 // the north edge and the two hems settle last. The same poses run backwards.
-export function GlobeHood({ running, children }: { running: boolean; children: ReactNode }) {
+export function GlobeHood({ running, statusKnown, runId, children }: { running:boolean; statusKnown:boolean; runId?:string|null; children:ReactNode }) {
   const id = "atlas-hood-" + useId().replace(/:/g, "");
   const frame = useRef<HTMLDivElement>(null);
   const rear = useRef<SVGGElement>(null);
   const front = useRef<SVGGElement>(null);
   const brow = useRef<SVGGElement>(null);
   const folds = useRef<SVGGElement>(null);
+  const sawIdle = useRef(false);
+  const lastRun = useRef<string | null>(null);
   const progress = useRef(running ? 1 : 0);
 
   paintEffect(() => {
     const root = frame.current!;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const target = running ? 1 : 0;
+    const celebrate = running && sawIdle.current && (!runId || runId !== lastRun.current);
+    if (statusKnown) {
+      sawIdle.current = !running;
+      if (running && runId) lastRun.current = runId;
+    }
     let raf = 0;
     function paint(p: number) {
       progress.current = p;
@@ -52,11 +61,20 @@ export function GlobeHood({ running, children }: { running: boolean; children: R
     }
     const start = progress.current;
     const from = performance.now();
+    const sparks: Animation[] = [];
     const duration = Math.abs(target - start) * (running ? 960 : 720);
     function step(now: number) {
       const t = Math.min(1, (now - from) / duration);
       paint(t === 1 ? target : start + (target - start) * t);
       if (t < 1) raf = requestAnimationFrame(step);
+      else if (celebrate && root.closest(".atlas-scene[data-visible]")) {
+        root.querySelectorAll<SVGCircleElement>(".atlas-seam-sparks circle").forEach((dot,i) => {
+          const drift = i < 3 ? -3 : 3;
+          const spark = animateAtlas(dot,[{opacity:0,translate:"0 1px"}, {opacity:.72,offset:.3},
+            {opacity:0,translate:drift+"px -6px"}],260,i*12);
+          if (spark) sparks.push(spark);
+        });
+      }
     }
     function finishIfHidden() {
       if (motion.matches || document.hidden) { cancelAnimationFrame(raf); paint(target); }
@@ -67,10 +85,11 @@ export function GlobeHood({ running, children }: { running: boolean; children: R
     document.addEventListener("visibilitychange", finishIfHidden);
     return () => {
       cancelAnimationFrame(raf);
+      sparks.forEach(spark => spark.cancel());
       motion.removeEventListener("change", finishIfHidden);
       document.removeEventListener("visibilitychange", finishIfHidden);
     };
-  }, [running]);
+  }, [running, statusKnown, runId]);
 
   const url = (name: string) => `url(#${id}-${name})`;
   return <div ref={frame} className="atlas-hood-stage">
@@ -117,6 +136,9 @@ export function GlobeHood({ running, children }: { running: boolean; children: R
           <path d="M173 19 C196 37 215 61 231 90 C221 72 202 53 187 40Z" fill="#516c83" opacity=".13"/>
           <path d="M159 12 C153 24 153 42 158 54" fill="none" stroke="#edf4f7" strokeOpacity=".65" strokeWidth="1.1"/>
           <path d="M162 12 C158 25 158 42 160 54" fill="none" stroke="#6c8398" strokeOpacity=".4" strokeWidth=".85"/>
+        </g>
+        <g className="atlas-seam-sparks" aria-hidden="true">
+        {[[89,109],[117,85],[145,68],[175,68],[203,85],[231,109]].map(([x,y]) => <circle key={x} cx={x} cy={y} r="1.65" />)}
         </g>
       </g>
     </svg>

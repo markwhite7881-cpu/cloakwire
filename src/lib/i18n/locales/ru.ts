@@ -145,6 +145,7 @@ export const ru: TranslationSchema = {
     edit: "Редактировать",
     add: "Добавить",
     close: "Закрыть",
+    closeSheet: "Закрыть панель",
     done: "Готово",
     back: "Назад",
     refresh: "Обновить",
@@ -199,7 +200,7 @@ export const ru: TranslationSchema = {
     },
     "unsupported": {
       "reason": "Профиль использует параметр, который эта версия ядра не поддерживает.",
-      "action": "Обновите Cloakwire и подписку. Если ошибка повторится, запросите у провайдера совместимый профиль."
+      "action": "Обновите CloakWire и подписку. Если ошибка повторится, запросите у провайдера совместимый профиль."
     },
     "invalid": {
       "reason": "Профиль содержит некорректную или неполную конфигурацию.",
@@ -207,7 +208,7 @@ export const ru: TranslationSchema = {
     },
     "unavailable": {
       "reason": "Ядро для проверки профиля недоступно или не запускается.",
-      "action": "Перезапустите Cloakwire. Если проблема сохранится, обновите или переустановите приложение, чтобы восстановить встроенные ядра."
+      "action": "Перезапустите CloakWire. Если проблема сохранится, обновите или переустановите приложение, чтобы восстановить встроенные ядра."
     },
     "timeout": {
       "reason": "Ядро не успело проверить профиль за отведённое время.",
@@ -270,7 +271,8 @@ export const ru: TranslationSchema = {
     renameFailed: "Не удалось сохранить название. Повторите попытку.",
     selectionFailed: "Не удалось выбрать сервер. Повторите попытку.",
     title: "Серверы и подписки",
-    searchPlaceholder: "Поиск серверов по названию или стране...",
+    clearSearch: "Очистить поиск",
+    searchPlaceholder: "Сервер, страна или подписка",
     all: "Все",
     proxies: "Прокси",
     subscriptions: "Подписки",
@@ -315,7 +317,7 @@ export const ru: TranslationSchema = {
     subUrlDetected: "Обнаружен URL подписки. Дополнительные строки также будут обработаны.",
     pasteLinksHint: "Вставьте одну или несколько ссылок. Каждая непустая строка будет обработана.",
     removeSubscriptionConfirm: "Удалить подписку «{name}» и все импортированные из нее серверы?",
-    providerMetaNote: "Адреса провайдеров обрабатываются бэкендом. Интерфейс получает только проверенный статус и метаданные.",
+    providerMetaNote: "Здесь можно переименовать, обновить или удалить подписку.",
     noSubscriptionsHint: "Подписок пока нет. Нажмите «Добавить» и вставьте ссылку на подписку.",
     refreshEvery: "обновлять каждые",
     refreshNow: "Обновить сейчас",
@@ -348,11 +350,11 @@ export const ru: TranslationSchema = {
   },
   config: {
     activeConfigTitle: "Активный конфиг",
-    activeConfigDesc: "sing-box будет запущен с этим файлом конфигурации через",
+    activeConfigDesc: "Для запуска с собственным файлом выберите конфигурацию sing-box.",
     pickConfigFile: "Выбрать конфиг…",
     useDefault: "Использовать по умолчанию",
     builderTitle: "Конструктор конфигурации",
-    builderDesc: "Объединяет распознанные профили в единый конфиг sing-box с TUN, DNS, маршрутизацией и Clash API.",
+    builderDesc: "Настройки для профилей, добавленных в CloakWire.",
     resetBtn: "Сбросить",
     resetTooltip: "Сбросить все параметры (режим туннеля, маршрутизацию, DNS, порт) к значениям по умолчанию",
     tunnelMode: "Туннель",
@@ -524,7 +526,7 @@ export const ru: TranslationSchema = {
   updates: {
     previewManual: "Обновления Atlas Preview устанавливаются вручную.",
     title: "Обновления и статус ядер",
-    desc: "Обновления приложения. Ядра VPN поставляются вместе с релизами Cloakwire.",
+    desc: "Обновления приложения. Ядра VPN поставляются вместе с релизами CloakWire.",
     appShell: "Оболочка приложения",
     newVersionAvailable: "Доступна новая версия {version}",
     checkFailed: "Ошибка проверки",
@@ -534,7 +536,7 @@ export const ru: TranslationSchema = {
     installing: "Установка…",
     singboxCore: "Ядро sing-box",
     notDetected: "не обнаружено",
-    managedByRelease: "управляется релизом Cloakwire",
+    managedByRelease: "управляется релизом CloakWire",
     modalTitle: "Доступно обновление",
     whatsNew: "Что нового:",
     later: "Позже",
@@ -591,7 +593,7 @@ export const ru: TranslationSchema = {
     reconnectNow: "Переподключить сейчас",
     updateAvailable: "Доступно обновление",
     checkUpdates: "Проверить обновления",
-    about: "О приложении Cloakwire",
+    about: "О приложении CloakWire",
     appVersion: "Версия",
     feedback: "Сообщить об ошибке",
     website: "Репозиторий проекта",

@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { useNavMotion } from "./atlas/useNavMotion";
 
 export interface TabDef {
   /** Stable key (used for localStorage and React keys). */
@@ -22,9 +23,10 @@ export function TabBar({
   active: string;
   onChange: (id: string) => void;
 }) {
+  const rail = useNavMotion(active);
   return (
-    <div role="tablist" className="atlas-nav">
-      {tabs.map((t) => {
+    <div role="tablist" className="atlas-nav" ref={rail}>
+      {tabs.map((t, index) => {
         const Icon = t.icon;
         const isActive = t.id === active;
         return (
@@ -32,9 +34,25 @@ export function TabBar({
             key={t.id}
             role="tab"
             aria-selected={isActive}
+            tabIndex={isActive ? 0 : -1}
+            onKeyDown={e => {
+              if (e.altKey || e.ctrlKey || e.metaKey) return;
+              const count = tabs.length;
+              const targets: Record<string, number> = {
+                Home: 0, End: count - 1,
+                ArrowDown: (index + 1) % count, ArrowRight: (index + 1) % count,
+                ArrowUp: (index + count - 1) % count, ArrowLeft: (index + count - 1) % count,
+              };
+              const target = targets[e.key];
+              if (typeof target !== "number") return;
+              e.preventDefault();
+              rail.current?.querySelectorAll("button")[target]?.focus();
+              onChange(tabs[target].id);
+            }}
             onClick={() => onChange(t.id)}
             className="atlas-nav-item"
           >
+            {isActive && <i className="atlas-nav-surface" aria-hidden="true" />}
             <Icon className="atlas-nav-icon" />
             <span className="atlas-nav-label">{t.label}</span>
             {t.badge != null && <span className="atlas-count">{t.badge}</span>}

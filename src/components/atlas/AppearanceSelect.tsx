@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useMotionLayoutEffect } from "./motion";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 
@@ -13,7 +14,7 @@ interface Props<T extends string> {
   label: string;
   value: T;
   options: Option<T>[];
-  onChange: (value: T) => void;
+  onChange: (value: T, trigger: HTMLButtonElement) => void;
 }
 
 export function AppearanceSelect<T extends string>({ label, value, options, onChange }: Props<T>) {
@@ -27,7 +28,7 @@ export function AppearanceSelect<T extends string>({ label, value, options, onCh
   const open = cursor !== null;
   const close = () => setCursor(null);
 
-  useLayoutEffect(() => {
+  useMotionLayoutEffect(() => {
     if (!open) return;
     const position = () => {
       const rect = trigger.current!.getBoundingClientRect();
@@ -64,12 +65,12 @@ export function AppearanceSelect<T extends string>({ label, value, options, onCh
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
 
-  useLayoutEffect(() => {
+  useMotionLayoutEffect(() => {
     if (cursor && bounds.width) document.getElementById(id + cursor)?.scrollIntoView({ block: "nearest" });
   }, [cursor, id, bounds.width]);
 
   function choose(choice: T) {
-    onChange(choice);
+    if (trigger.current) onChange(choice, trigger.current);
     close();
     trigger.current?.focus({ preventScroll: true });
   }

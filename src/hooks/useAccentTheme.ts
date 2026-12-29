@@ -42,8 +42,9 @@ export function useAccentTheme() {
     } catch {
       // ignore quota
     }
-    applyAccentTheme(next, oled);
-  }, [oled]);
+    // A theme reveal can finish in this click, before React re-renders the picker.
+    applyAccentTheme(next, document.documentElement.classList.contains("oled"));
+  }, []);
 
   const setOled = useCallback((next: boolean) => {
     setOledState(next);

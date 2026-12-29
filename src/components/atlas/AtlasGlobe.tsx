@@ -7,10 +7,12 @@ interface GlobeProps {
   countries: string;
   country: string | null;
   running: boolean;
+  statusKnown: boolean;
+  runId?: string | null;
   bytesPerSecond: number;
 }
 
-export function AtlasGlobe({ countries, country, running, bytesPerSecond }: GlobeProps) {
+export function AtlasGlobe({ countries, country, running, statusKnown, runId, bytesPerSecond }: GlobeProps) {
   const { locale, t } = useI18n();
   const scene = useRef<HTMLDivElement>(null);
   const globe = useRef<ReturnType<typeof mountGlobe>>();
@@ -34,7 +36,7 @@ export function AtlasGlobe({ countries, country, running, bytesPerSecond }: Glob
     lastRate.current = running ? bytesPerSecond : 0;
   }, [bytesPerSecond, running, country]);
   return <div className="atlas-scene" ref={scene} data-running={running}>
-    <GlobeHood running={running}>
+    <GlobeHood running={running} statusKnown={statusKnown} runId={runId}>
       <canvas role="img" aria-label={t("atlas.globe")} />
       <svg className="ah-globe-fx" aria-hidden="true">
         <defs>

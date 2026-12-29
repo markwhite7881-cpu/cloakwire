@@ -86,7 +86,7 @@ export function RoutingScreen({
       </SectionCard>
 
       <PerAppSection
-        currentMode={t("routingModes."+summary.mode)} additional={summary.hasAdditionalRules}
+        currentMode={draft.pending ? t("routingModes."+summary.mode) : undefined} additional={summary.hasAdditionalRules}
         mode={mode}
         appList={appList}
         hasRouteRules={r.rules.length > 0}
@@ -161,7 +161,7 @@ function PerAppSection({
   onModeChange,
   onListChange,
 }: {
-  currentMode:string; additional:boolean; children?:ReactNode;
+  currentMode?:string; additional:boolean; children?:ReactNode;
   mode: TunAppMode;
   appList: string[];
   hasRouteRules: boolean;
@@ -220,7 +220,7 @@ function PerAppSection({
 
   return (
     <SectionCard>
-      <SectionHeader title={t("routing.perAppRouting")} description={t("routingModes.android_scope")} action={<span className="atlas-policy-value">{currentMode}</span>}/>
+      <SectionHeader title={t("routing.perAppRouting")} description={t("routingModes.android_scope")} action={currentMode && <span className="atlas-policy-value">{currentMode}</span>}/>
       {additional && <p className="px-3 text-xs text-muted-foreground">{t("routingModes.additional")}</p>}
       <div className="space-y-3 p-3">
         <div className="atlas-mode-selector">

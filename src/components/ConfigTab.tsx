@@ -85,6 +85,10 @@ export function ConfigTab({
   return (
     <div className="atlas-page atlas-settings">
       <AtlasHeading icon={Settings2} title={t("settings.title")}/>
+      <section className="atlas-group atlas-section" id="atlas-config-appearance" tabIndex={-1} aria-label={t("settings.appearance")}>
+        <h3 className="atlas-group-title">{t("settings.appearance")}</h3>
+        <div className="atlas-preferences"><LanguagePicker/><AccentThemePicker/></div>
+      </section>
       <section className="atlas-group" id="atlas-config-files" tabIndex={-1} aria-label={t("nav.config")}>
       {/* Config picker */}
       <Card className="atlas-section">
@@ -94,12 +98,7 @@ export function ConfigTab({
               <FileJson className="h-4 w-4 text-theme-accent" />
               {t("config.activeConfigTitle")}
             </CardTitle>
-            <CardDescription>
-              {t("config.activeConfigDesc")}{" "}
-              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
-                sing-box run -c &lt;path&gt;
-              </code>
-            </CardDescription>
+            <CardDescription>{t("config.activeConfigDesc")}</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -136,10 +135,6 @@ export function ConfigTab({
         onConfigPath={onConfigPath}
       />
 
-      </section>
-      <section className="atlas-group" id="atlas-config-appearance" tabIndex={-1} aria-label={t("settings.appearance")}>
-        <h3 className="atlas-group-title">{t("settings.appearance")}</h3>
-        <div className="atlas-preferences"><LanguagePicker/><AccentThemePicker/></div>
       </section>
       <section className="atlas-group" id="atlas-config-network" tabIndex={-1} aria-label={t("settings.network")}>
 

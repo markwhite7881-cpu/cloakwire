@@ -86,8 +86,8 @@ export function StatusPill({
         className={className}
         title={
           status === "running" || status === "starting"
-            ? "Click to disconnect"
-            : "Click to connect"
+            ? t("common.disconnect")
+            : t("common.connect")
         }
       >
         {inner}

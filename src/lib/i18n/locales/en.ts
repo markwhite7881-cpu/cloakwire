@@ -143,6 +143,7 @@ export const en = {
     edit: "Edit",
     add: "Add",
     close: "Close",
+    closeSheet: "Close sheet",
     done: "Done",
     back: "Back",
     refresh: "Refresh",
@@ -197,7 +198,7 @@ export const en = {
     },
     "unsupported": {
       "reason": "The profile uses an option that this engine version does not support.",
-      "action": "Update Cloakwire, then refresh the subscription. Ask the provider for a compatible profile if it still fails."
+      "action": "Update CloakWire, then refresh the subscription. Ask the provider for a compatible profile if it still fails."
     },
     "invalid": {
       "reason": "The profile contains an invalid or incomplete configuration.",
@@ -205,7 +206,7 @@ export const en = {
     },
     "unavailable": {
       "reason": "The engine needed to check this profile is unavailable or could not run.",
-      "action": "Restart Cloakwire. If the problem continues, update or reinstall the app to restore its bundled engines."
+      "action": "Restart CloakWire. If the problem continues, update or reinstall the app to restore its bundled engines."
     },
     "timeout": {
       "reason": "The engine took too long to check this profile.",
@@ -268,7 +269,8 @@ export const en = {
     renameFailed: "Could not save the name. Try again.",
     selectionFailed: "Could not select this server. Try again.",
     title: "Servers & Subscriptions",
-    searchPlaceholder: "Search servers by name or country...",
+    clearSearch: "Clear search",
+    searchPlaceholder: "Server, country or subscription",
     all: "All",
     proxies: "Proxies",
     subscriptions: "Subscriptions",
@@ -313,7 +315,7 @@ export const en = {
     subUrlDetected: "Subscription URL detected. Additional lines are parsed too.",
     pasteLinksHint: "Paste one or more links. Each non-empty line will be parsed.",
     removeSubscriptionConfirm: "Remove subscription “{name}” and all of its imported servers?",
-    providerMetaNote: "Provider URLs stay in the Rust backend. The UI receives only sanitized status, usage and expiry metadata.",
+    providerMetaNote: "Rename, refresh or remove a subscription here.",
     noSubscriptionsHint: "No subscriptions yet. Use Add to import a subscription URL.",
     refreshEvery: "refresh every",
     refreshNow: "Refresh now",
@@ -346,11 +348,11 @@ export const en = {
   },
   config: {
     activeConfigTitle: "Active config",
-    activeConfigDesc: "sing-box will be started with this file via",
+    activeConfigDesc: "Choose a sing-box file to use your own configuration.",
     pickConfigFile: "Pick config…",
     useDefault: "Use default",
     builderTitle: "Config builder",
-    builderDesc: "Bundles the parsed profiles into a sing-box config with TUN, DNS, routing and the Clash API. Generated from the profiles above.",
+    builderDesc: "Connection settings for profiles added to CloakWire.",
     resetBtn: "Reset",
     resetTooltip: "Reset all settings (tunnel mode, routing, DNS, port) to defaults",
     tunnelMode: "Tunnel",
@@ -522,7 +524,7 @@ export const en = {
   updates: {
     previewManual: "Install Atlas Preview updates manually.",
     title: "Updates & Core Status",
-    desc: "App shell updates. VPN cores are managed and bundled with Cloakwire releases.",
+    desc: "App shell updates. VPN cores are managed and bundled with CloakWire releases.",
     appShell: "App Shell",
     newVersionAvailable: "New version {version} available",
     checkFailed: "Check failed",
@@ -532,7 +534,7 @@ export const en = {
     installing: "Installing…",
     singboxCore: "sing-box Core",
     notDetected: "not detected",
-    managedByRelease: "managed by Cloakwire release",
+    managedByRelease: "managed by CloakWire release",
     modalTitle: "Update Available",
     whatsNew: "What's new:",
     later: "Later",
@@ -589,7 +591,7 @@ export const en = {
     reconnectNow: "Reconnect now",
     updateAvailable: "Update Available",
     checkUpdates: "Check for Updates",
-    about: "About Cloakwire",
+    about: "About CloakWire",
     appVersion: "Version",
     feedback: "Report an Issue",
     website: "Project Repository",

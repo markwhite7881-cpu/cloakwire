@@ -1,8 +1,4 @@
-/* Desktop shell and cards share the same quiet neutral ramp across tabs. */
-.atlas-shell{--atlas-tile:#fff;--atlas-line:#dbe2ea;--atlas-ground:#f4f6f9;background:var(--atlas-ground)}
-.dark .atlas-shell{--atlas-ground:#0a0d12;--atlas-tile:#10141a;--atlas-line:#232a34;--card:216 24% 8%;--background:218 29% 5%;--border:217 20% 17%;--muted-foreground:214 14% 68%}
-.oled .atlas-shell{--atlas-ground:#000;--atlas-tile:#050608;--atlas-line:#191c21}
-.atlas-shell.mesh-bg{background-image:none}
+.atlas-shell{background:var(--atlas-ground)}
 .atlas-shell header{background:var(--atlas-ground);border-color:var(--atlas-line);box-shadow:none}
 .dark .atlas-shell .bg-theme-subtle{background-color:rgba(var(--accent-rgb),.075)!important}
 .atlas-scene{position:relative;height:clamp(260px,29vw,322px);min-width:0;align-self:center}

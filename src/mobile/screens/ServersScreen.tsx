@@ -2,10 +2,12 @@ import { ServerCheck } from "@/components/ServerCheck";
 import { Button } from "@/components/Button";
 import { AtlasHeading } from "@/components/atlas/AtlasHeading";
 import {ProfileHealthBadge} from "@/components/ProfileHealthBadge";
-import { manualProfileHint } from "@/lib/manualProfileHint";
+import { duplicateHints } from "@/lib/manualProfileHint";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MotionList } from "@/components/atlas/MotionList";
+import { MotionDisclosure } from "@/components/atlas/MotionDisclosure";
 import { ChevronDown, Gauge, Link2, Loader2, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
-import { FlagIcon } from "@/components/FlagIcon";
+import { FlagIcon, flagLabel } from "@/components/FlagIcon";
 import { api } from "@/lib/api";
 import { flagForProfile } from "@/lib/flags";
 import { isSupported, profileEndpoint, profileLabel } from "@/lib/outbound";
@@ -20,8 +22,7 @@ import { AddSubscriptionSheet } from "../components/AddSubscriptionSheet";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { SectionCard, SectionHeader } from "../components/SectionCard";
-import { formatMs } from "../lib/format";
-import { latencyTone } from "../lib/mobileUi";
+import { ServerLatency } from "@/components/ServerLatency";
 import { useI18n } from "@/lib/i18n";
 
 const inTauri =
@@ -38,7 +39,7 @@ export function ServersScreen({
   subs,
   subFetching,
   lastResult,
-  engine,
+  manualRecords,
   onAddSub,
   onAddLinks,
   onRemoveSub,
@@ -59,8 +60,7 @@ export function ServersScreen({
    *  the `Subscription` shape no longer stores a count (it is
    *  derived from this map at render time). 2026-08-21. */
   lastResult: Record<string, FetchResult>;
-  /** Active engine name; used for the header badge. */
-  engine: "sing-box" | "xray" | "";
+  manualRecords: readonly { id: string; outbound: Outbound }[];
   onAddSub: (input: { name?: string; url: string }) => Promise<void>;
   onAddLinks: (outbounds: Outbound[]) => Promise<boolean>;
   onRemoveSub: (id: string) => void;
@@ -219,9 +219,14 @@ export function ServersScreen({
     }
   };
 
+  // The grouped list adds endpoint suffixes to repeated tags. Compare original
+  // names so both this list and the import dialog show the same record hint.
+  const hints = useMemo(() => duplicateHints(manualRecords.map(({id, outbound}) => ({
+    id, label: profileLabel(outbound)
+  }))), [manualRecords]);
   return (
     <div className="atlas-page atlas-catalog">
-      <AtlasHeading icon={Server} title={t("servers.title")} meta={engine && <span className="atlas-count">{engine}</span>}
+      <AtlasHeading icon={Server} title={t("servers.title")}
         actions={<Button size="sm" variant="default" type="button" onClick={()=>setSheetOpen(true)} aria-label={t("servers.addSubscription")}>
           <Plus size={16}/>{t("common.add")}</Button>}/>
       {profiles.length === 0 && subs.every((s) => s.kind === "auto" || s.children.length === 0) ? (
@@ -270,8 +275,8 @@ export function ServersScreen({
                     )}
                   />
                 </button>
-                {isExpanded && (
-                  <ul className="divide-y divide-border">
+                <MotionDisclosure open={isExpanded}>
+                  <MotionList as="ul" className="divide-y divide-border">
                     {s.children.map((child) => {
                       const isSel =
                         !!activeBundle &&
@@ -328,8 +333,8 @@ export function ServersScreen({
                         </li>
                       );
                     })}
-                  </ul>
-                )}
+                  </MotionList>
+                </MotionDisclosure>
               </SectionCard>
               );
             })}
@@ -365,8 +370,8 @@ export function ServersScreen({
               ) : (
                 <SectionHeader title={group.kind==="manual"?t("atlas.customProfiles"):group.label} />
               )}
-              {isExpanded && (
-                <ul className="divide-y divide-border">
+              <MotionDisclosure open={isExpanded}>
+                <MotionList as="ul" className="divide-y divide-border">
                   {group.entries.map(({ profile: o, profileIndex: i, manualId,sourceIndex }) => {
                     const supported = isSupported(o);
                     const isSel = i === selectedIndex;
@@ -406,9 +411,9 @@ export function ServersScreen({
                           </span>
                           <FlagIcon code={code} size={18} className="shrink-0" />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">
-                              {profileLabel(o)}
-                              {manualId && <span className="ml-1 font-mono text-xs text-muted-foreground">{manualProfileHint(manualId,groups.flatMap(g=>g.entries.flatMap(e=>e.manualId?[e.manualId]:[])))}</span>}
+                            <span className="flex min-w-0 items-center text-sm font-medium">
+                              <span className="truncate">{flagLabel(profileLabel(o),code)}</span>
+                              {manualId && hints.has(manualId) && <span className="ml-1 shrink-0 font-mono text-xs text-muted-foreground">{hints.get(manualId)}</span>}
                             </span>
                             <span className="block truncate font-mono text-[11px] text-muted-foreground">
                               {supported ? profileEndpoint(o) : t("servers.unsupportedLink")}
@@ -436,8 +441,8 @@ export function ServersScreen({
                       </li>
                     );
                   })}
-                </ul>
-              )}
+                </MotionList>
+              </MotionDisclosure>
             </SectionCard>
               );
             })}
@@ -448,7 +453,7 @@ export function ServersScreen({
       {subs.length > 0 && (
         <SectionCard>
           <SectionHeader title={t("servers.subscriptions")} />
-          <ul className="divide-y divide-border">
+          <MotionList as="ul" className="divide-y divide-border">
             {subs.map((s) => (
               <li key={s.id} className="flex items-center gap-2 px-3.5 py-2.5">
                 <Link2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -490,7 +495,7 @@ export function ServersScreen({
                 </Button>
               </li>
             ))}
-          </ul>
+          </MotionList>
         </SectionCard>
       )}
 
@@ -528,39 +533,6 @@ export function ServersScreen({
     </div>
   );
 }
-
-/** Latency badge uses the shared fast/medium/slow policy. */
 function LatencyBadge({ ms, dim }: { ms: number | undefined; dim?: boolean }) {
-  const tone = latencyTone(ms);
-  if (tone === "pending") {
-    return (
-      <span
-        aria-label={dim ? "Latency unavailable after ping" : "Latency not measured"}
-        className={cn(
-          "rounded border border-border px-2 py-0.5 text-[11px] tabular-nums",
-          dim ? "text-muted-foreground/40" : "text-muted-foreground/70",
-        )}
-      >
-        —
-      </span>
-    );
-  }
-  const toneClass =
-    tone === "fast"
-      ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-      : tone === "medium"
-        ? "border-amber-400/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-        : "border-red-400/30 bg-red-500/10 text-red-700 dark:text-red-300";
-  return (
-    <span
-      aria-label={`Latency ${ms} milliseconds, ${tone}`}
-      className={cn(
-        "inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] tabular-nums",
-        toneClass,
-      )}
-    >
-      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
-      {formatMs(ms)}
-    </span>
-  );
+  return <span className={dim ? "opacity-60" : undefined}><ServerLatency ms={ms} /></span>;
 }

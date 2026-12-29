@@ -18,7 +18,7 @@ export function ConnectionControl({ running, transition, disabled, duration, onT
     <div className="atlas-connection-controls">
       <Button type="button" className="atlas-power" aria-label={label} data-running={running} aria-busy={transition} disabled={disabled} onClick={onToggle}>
         {transition ? <Loader2 size={17} aria-hidden="true" className="animate-spin" /> : <Power size={17} aria-hidden="true" />}
-        <span className="atlas-power-label" aria-hidden="true" data-alternate={alternate}><span>{label}</span></span>
+        <span className="atlas-power-label" aria-hidden="true" data-alternate={alternate}><span key={label}>{label}</span></span>
       </Button>
       {running && duration && <span className="atlas-session-time" title={t("home.sessionTime")}>
         <Clock size={13} aria-hidden="true" />{duration}

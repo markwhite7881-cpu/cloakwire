@@ -35,6 +35,8 @@ import { ServersTab } from "@/components/ServersTab";
 import "@/components/atlas/atlas.css";
 import "@/components/atlas/shell.css";
 import "@/components/atlas/controls.css";
+import "@/components/atlas/motion.css";
+import { usePageMotion } from "@/components/atlas/usePageMotion";
 import { LogsTab } from "@/components/LogsTab";
 import { ConfigTab } from "@/components/ConfigTab";
 import { RoutingTab } from "@/components/routing/RoutingTab";
@@ -341,6 +343,7 @@ export default function App() {
   const diagnosticsRef=useRef<DesktopHealthSnapshot|null>(null);
   diagnosticsRef.current=diagnostics;
   const refreshEpoch=useRef(0);
+  const [statusKnown, setStatusKnown] = useState(false);
   const [status, setStatus] = useState<StatusReport>({
     status: "stopped" as Status,
     pid: null,
@@ -358,7 +361,7 @@ export default function App() {
   const [routingWarning, setRoutingWarning] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(readStoredTab);
   const workspaceMain=useRef<HTMLElement>(null);
-  useEffect(()=>{workspaceMain.current?.scrollTo(0,0);},[activeTab]);
+
   // Tag of the outbound that the running `proxy` selector is
   // currently routing through. Comes from `GET /proxies/proxy` on
   // the clash API — refreshed alongside status in the poll loop.
@@ -631,6 +634,7 @@ export default function App() {
       ]);
       if(epoch!==refreshEpoch.current)return;
       setDiagnostics(health);
+      setStatusKnown(true);
       setStatus(st);
       setLogs(log);
       // While sing-box is up, also pull the currently-active
@@ -1128,6 +1132,7 @@ export default function App() {
           <HomeTab
             recent={recent}
             status={status}
+            statusKnown={statusKnown}
             statusLabel={status.status}
             busy={busy}
             canInterrupt={reconnectInProgress && isRunning}
@@ -1236,7 +1241,7 @@ export default function App() {
       },
     ],
     [
-      status,
+      status, statusKnown,
       diagnostics,cardActions,serverChecks.unlistedSessionCheck,activeOutbound,
       retryHealth,
       healthActionBusy,
@@ -1274,6 +1279,7 @@ export default function App() {
     ],
   );
 
+  usePageMotion(workspaceMain, activeTab, tabs.findIndex(tab => tab.id === activeTab));
   return (
     <div className="atlas-shell atlas-desktop relative h-screen overflow-hidden text-foreground">
 
@@ -1352,7 +1358,7 @@ export default function App() {
       <ManualProfileStorageNotice state={manualStore.state} retry={manualStore.retry} reconcile={manualStore.reconcile} />
         {(selectionNeedsChoice || selectionMissing) && <p role="alert" className="m-3 text-sm">{t("profileStorage.choose")}</p>}
         <SessionTraffic running={isRunning} runId={status.run_id}>
-          {tabs.find((t) => t.id === activeTab)?.content}
+          <div data-atlas-page={activeTab}>{tabs.find((t) => t.id === activeTab)?.content}</div>
         </SessionTraffic>
       </main>
       </ProfileHealthContext.Provider>

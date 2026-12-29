@@ -15,7 +15,7 @@ export function ConnectionStatus({view,onChooseServer,showHeading=true,hideSessi
   const needsAttention=connectionNeedsAttention(view);
   const compact=!showHeading&&!needsAttention;
   if(view.state==="stopped"&&!view.issue)return null;
-  return <section aria-label={t("health.title")} data-testid="connection-health" title={compact?view.session?.display_name??undefined:undefined} className={compact?"mt-1 flex min-w-0 flex-wrap items-center justify-center gap-x-3 text-xs":"mt-3 min-w-0 space-y-2 rounded-xl border border-border/60 bg-background/40 p-3 text-left text-sm"}>
+  return <section aria-label={t("health.title")} data-testid="connection-health" title={compact?view.session?.display_name??undefined:undefined} className={compact?"atlas-health mt-1 flex min-w-0 flex-wrap items-center justify-center gap-x-3 text-xs":"mt-3 min-w-0 space-y-2 rounded-xl border border-border/60 bg-background/40 p-3 text-left text-sm"}>
     {showHeading&&<p role="status" className="flex items-center gap-2 font-medium">
       {view.state==="healthy"?<CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-500"/>:needsAttention?<AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500"/>:null}
       {t(`health.${view.state}`)}

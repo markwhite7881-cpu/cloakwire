@@ -133,7 +133,7 @@ export function mountGlobe(scene, countryName) {
     canvas.dataset.center=center.map(n=>n.toFixed(4)).join(',');
   }
   function schedule() {
-    if (!raf && visible() && (flight || !connected)) raf=requestAnimationFrame(frame);
+    if (!raf && visible() && !reduced.matches && (flight || !connected)) raf=requestAnimationFrame(frame);
   }
   function frame(now) {
     raf=0;
@@ -149,7 +149,7 @@ export function mountGlobe(scene, countryName) {
       if(t===1){center=[...focus.coords];flight=null;}
     } else if (!connected) {
       // Keep the idle globe moving, even when the last connection chose a server.
-      const period=reduced.matches?180:120;
+      const period=120;
       center=[(center[0]+360*step/period+540)%360-180,center[1]+(26-center[1])*Math.min(1,step*.23)];
       idleSeconds+=dt;
     }

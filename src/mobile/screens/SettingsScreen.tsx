@@ -231,7 +231,7 @@ export function SettingsScreen({
         <SectionHeader title={t("settings.about")} />
         <div className="divide-y divide-border">
           <SettingRow
-            label="Cloakwire"
+            label="CloakWire"
             control={
               <span className=" text-xs text-muted-foreground">v{APP_VERSION}</span>
             }
@@ -279,7 +279,7 @@ export function SettingsScreen({
  * handful (anivka.top and similar) bind a subscription URL to the
  * first HWID they see and 403 every subsequent device. The fix is to
  * paste the "first" HWID from the device that already registered the
- * URL — typically a PC version of Cloakwire. The override is
+ * URL — typically a PC version of CloakWire. The override is
  * **device-wide** so the user sets it once and every subscription on
  * the device uses it. 2026-08-20.
  */

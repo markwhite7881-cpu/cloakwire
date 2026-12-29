@@ -145,6 +145,7 @@ export const zhCN: TranslationSchema = {
     edit: "编辑",
     add: "添加",
     close: "关闭",
+    closeSheet: "关闭面板",
     done: "完成",
     back: "返回",
     refresh: "刷新",
@@ -199,7 +200,7 @@ export const zhCN: TranslationSchema = {
     },
     "unsupported": {
       "reason": "配置使用了当前内核版本不支持的选项。",
-      "action": "请更新 Cloakwire 并刷新订阅。如果问题仍然存在，请向提供商索取兼容的配置。"
+      "action": "请更新 CloakWire 并刷新订阅。如果问题仍然存在，请向提供商索取兼容的配置。"
     },
     "invalid": {
       "reason": "此配置无效或不完整。",
@@ -207,7 +208,7 @@ export const zhCN: TranslationSchema = {
     },
     "unavailable": {
       "reason": "检查此配置所需的内核不可用或无法运行。",
-      "action": "请重启 Cloakwire。如果问题仍然存在，请更新或重新安装应用以恢复内置内核。"
+      "action": "请重启 CloakWire。如果问题仍然存在，请更新或重新安装应用以恢复内置内核。"
     },
     "timeout": {
       "reason": "内核检查此配置的时间过长。",
@@ -270,7 +271,8 @@ export const zhCN: TranslationSchema = {
     renameFailed: "名称保存失败，请重试。",
     selectionFailed: "无法选择此服务器，请重试。",
     title: "节点与订阅",
-    searchPlaceholder: "按节点名称或国家搜索...",
+    clearSearch: "清空搜索",
+    searchPlaceholder: "服务器、国家或订阅",
     all: "全部",
     proxies: "代理节点",
     subscriptions: "订阅列表",
@@ -315,7 +317,7 @@ export const zhCN: TranslationSchema = {
     subUrlDetected: "已检测到订阅 URL，多行链接将被一并解析。",
     pasteLinksHint: "粘贴一条或多条链接，每个非空行都将被单独解析。",
     removeSubscriptionConfirm: "确定要移除订阅 “{name}” 及其所有节点吗？",
-    providerMetaNote: "订阅 URL 仅保存在本地后端，界面仅展示安全的更新状态与节点信息。",
+    providerMetaNote: "在这里重命名、更新或移除订阅。",
     noSubscriptionsHint: "暂无订阅。点击“添加”并粘贴订阅链接。",
     refreshEvery: "自动刷新间隔",
     refreshNow: "立即刷新",
@@ -348,11 +350,11 @@ export const zhCN: TranslationSchema = {
   },
   config: {
     activeConfigTitle: "当前配置",
-    activeConfigDesc: "sing-box 将使用此文件启动：",
+    activeConfigDesc: "选择 sing-box 配置文件以使用自定义设置。",
     pickConfigFile: "选择配置文件…",
     useDefault: "使用默认配置",
     builderTitle: "配置生成器",
-    builderDesc: "将已解析的节点整合为包含 TUN、DNS、路由和 Clash API 的 sing-box 配置。",
+    builderDesc: "管理添加到 CloakWire 的配置。",
     resetBtn: "重置",
     resetTooltip: "将所有设置（隧道模式、路由、DNS、端口）重置为默认值",
     tunnelMode: "隧道模式",
@@ -524,7 +526,7 @@ export const zhCN: TranslationSchema = {
   updates: {
     previewManual: "请手动安装 Atlas Preview 更新。",
     title: "软件更新与核心状态",
-    desc: "客户端界面更新。VPN 核心组件随 Cloakwire 版本统一管理与打包。",
+    desc: "客户端界面更新。VPN 核心组件随 CloakWire 版本统一管理与打包。",
     appShell: "客户端程序",
     newVersionAvailable: "发现新版本 {version}",
     checkFailed: "检查更新失败",
@@ -534,7 +536,7 @@ export const zhCN: TranslationSchema = {
     installing: "正在安装…",
     singboxCore: "sing-box 核心",
     notDetected: "未检测到",
-    managedByRelease: "由 Cloakwire 安装包统一维护",
+    managedByRelease: "由 CloakWire 安装包统一维护",
     modalTitle: "发现新版本",
     whatsNew: "更新日志：",
     later: "稍后",
@@ -591,7 +593,7 @@ export const zhCN: TranslationSchema = {
     reconnectNow: "立即重连",
     updateAvailable: "发现新版本",
     checkUpdates: "检查更新",
-    about: "关于 Cloakwire",
+    about: "关于 CloakWire",
     appVersion: "版本",
     feedback: "反馈问题",
     website: "项目主页",

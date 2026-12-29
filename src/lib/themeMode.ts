@@ -53,11 +53,7 @@ function applyEffectiveClasses(root: HTMLElement, effective: "light" | "dark" | 
   }
 }
 
-export function applyThemeMode(mode: ThemeMode): void {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
-
-  // Persist choice
+export function saveThemeMode(mode: ThemeMode): void {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(THEME_MODE_STORAGE_KEY, mode);
@@ -67,6 +63,12 @@ export function applyThemeMode(mode: ThemeMode): void {
     // ignore
   }
 
+}
+
+export function applyThemeMode(mode: ThemeMode): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  saveThemeMode(mode);
   // Detach prior media query listener if any
   if (currentMediaQueryList && systemMediaListener) {
     if (typeof currentMediaQueryList.removeEventListener === "function") {

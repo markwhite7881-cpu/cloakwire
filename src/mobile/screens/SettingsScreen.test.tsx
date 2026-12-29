@@ -17,7 +17,7 @@ describe("SettingsScreen app version", () => {
         onOpenLogs={() => {}}
       />,
     );
-    expect(html).toContain("Cloakwire");
+    expect(html).toContain("CloakWire");
     expect(html).toContain("v" + version);
     expect(html).toContain("Bundled sing-box and Xray cores");
   });

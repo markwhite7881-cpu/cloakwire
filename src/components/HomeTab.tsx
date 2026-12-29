@@ -1,4 +1,6 @@
 import { ServerCheck, ServerCheckButton, type RowCheck } from "./ServerCheck";
+import { MotionList } from "./atlas/MotionList";
+import { MotionDisclosure } from "./atlas/MotionDisclosure";
 import { ServerLatency } from "./ServerLatency";
 import { ConnectionControl } from "./atlas/ConnectionControl";
 import { AtlasGlobe } from "./atlas/AtlasGlobe";
@@ -16,6 +18,7 @@ import { connectionProfileStorageKey } from "@/lib/lastServer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
+  Route,
   Globe,
   Layers,
   Plus,
@@ -25,7 +28,8 @@ import {
 import { Button } from "@/components/Button";
 import { ConnectionErrorCard } from "@/components/ConnectionErrorCard";
 import { Card } from "@/components/Card";
-import { FlagIcon } from "@/components/FlagIcon";
+import { ServerSearch, useServerMatch } from "@/components/atlas/ServerSearch";
+import { FlagIcon, flagLabel } from "@/components/FlagIcon";
 import { useSessionTraffic } from "@/components/SessionTraffic";
 import { useSessionTimer } from "@/hooks/useSessionTimer";
 import { useServerLatency } from "@/hooks/useServerLatency";
@@ -40,6 +44,7 @@ import type { ConnectionProfile } from "@/lib/connectionProfiles";
 
 export interface HomeTabProps {
   status: StatusReport;
+  statusKnown?: boolean;
   errorActions?:ReactNode;
   runtimeActions?:ReactNode;
   unlistedSessionCheck?: RowCheck | null;
@@ -80,7 +85,7 @@ export interface HomeTabProps {
 }
 
 export function HomeTab({
-  status,errorActions,runtimeActions,unlistedSessionCheck,
+  status,statusKnown=false,errorActions,runtimeActions,unlistedSessionCheck,
   diagnostics=null,
   statusLabel,
   busy,
@@ -186,7 +191,7 @@ export function HomeTab({
         })
       : null;
   const activeName = status.profile_name || (activeIsAuto
-    ? "Auto (urltest)"
+    ? t("health.auto")
     : activeOutbound ?? null);
 
   const vpnProcesses = routingOptions?.vpn_processes ?? [];
@@ -195,7 +200,7 @@ export function HomeTab({
   const display = (profile: ConnectionProfile) => connectionProfileDisplay(profile, readyProfileMetadata, geoipByIp, latency.byTag);
   const countryOf = (profile: ConnectionProfile) => {
     const row=display(profile);
-    const code=row.code === "??" ? flagForProfile({tag:row.label,geoipByIp}).code : row.code;
+    const code=row.code;
     return /^[A-Z]{2}$/.test(code) ? code : null;
   };
   const countries=[...new Set(profiles.map(countryOf).filter(Boolean))].sort().join(" ");
@@ -207,8 +212,11 @@ export function HomeTab({
   });
   const liveProfile=activeProfile || owner || activeXrayProfile;
   const acceptedName = accepted?.display_name || status.profile_name;
-  const fallbackCode = activeFlag?.code || (acceptedName ? flagForProfile({tag: acceptedName, geoipByIp}).code : null);
-  const country = liveProfile ? countryOf(liveProfile) : fallbackCode && /^[A-Z]{2}$/.test(fallbackCode) ? fallbackCode : null;
+  // A stored choice can differ from the active tunnel. Only locate a confirmed session.
+  const fallbackCode = activeFlag && /^[A-Z]{2}$/.test(activeFlag.code) ? activeFlag.code
+    : acceptedName ? flagForProfile({tag: acceptedName, geoipByIp}).code : null;
+  const country = liveProfile ? countryOf(liveProfile) :
+    (fallbackCode && /^[A-Z]{2}$/.test(fallbackCode) ? fallbackCode : null);
   const regionNames=useMemo(()=>new Intl.DisplayNames([locale],{type:"region"}),[locale]);
   const route=settings ? describeRoutingMode(settings,"desktop",selected?.kind==="ready_config"?selected.engine:"singbox") : null;
   const selectedKey=selected && connectionProfileStorageKey(selected);
@@ -222,13 +230,17 @@ export function HomeTab({
   const sessionRowCheck = retryOnError ? null : unlistedSessionCheck;
   const recentRows=recent.map(key=>profiles.findIndex(p=>connectionProfileStorageKey(p)===key)).filter(i=>i>=0);
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-5">
+    <div className="atlas-home">
       <section className="atlas-hero">
-        <AtlasGlobe countries={countries} country={country} running={isRunning} bytesPerSecond={(current?.down_bps??0)+(current?.up_bps??0)}/>
-        <div className="space-y-2 min-w-0">
-          <h2 className="text-xl font-semibold" aria-hidden={!isRunning} style={{visibility: isRunning ? "visible" : "hidden"}}>{country ? regionNames.of(country) : t("atlas.unknown")}</h2>
-          <ServerPicker disabled={busy || isTransition} profiles={profiles} selectedIndex={selectedIndex} latencyByTag={latency.byTag}
-            readyProfileMetadata={readyProfileMetadata} subscriptionNames={subscriptionNames} geoipByIp={geoipByIp} onSelect={onSelect}/>
+        <AtlasGlobe countries={countries} country={country} running={isRunning} statusKnown={statusKnown} runId={status.run_id} bytesPerSecond={(current?.down_bps??0)+(current?.up_bps??0)}/>
+        <div className="atlas-command-center">
+          <h2 key={country ?? "idle"}>{isRunning && country ? regionNames.of(country) : t("atlas.connection")}</h2>
+          {!profiles.length && !isRunning && onOpenImport
+            ? <Button className="atlas-server-trigger atlas-add-first" aria-haspopup="dialog" onClick={onOpenImport}>
+                <Plus size={18}/>{t("servers.addServer")}
+              </Button>
+            : <ServerPicker disabled={busy || isTransition} profiles={profiles} selectedIndex={selectedIndex} latencyByTag={latency.byTag}
+            readyProfileMetadata={readyProfileMetadata} subscriptionNames={subscriptionNames} geoipByIp={geoipByIp} onSelect={onSelect}/>}
           <ConnectionControl running={isRunning} transition={isTransition}
             duration={sessionTimer.formatted} disabled={(busy && !canInterrupt) || isTransition || (!isRunning && !canStart)}
             onToggle={isRunning ? onDisconnect : onConnect} />
@@ -265,7 +277,7 @@ export function HomeTab({
             </button>
           </div>
           {showActive && <p className="atlas-active-note">{sessionName === pickedName ? t("atlas.otherActive") : t("home.via")+" "+sessionName}</p>}
-          {!profiles.length && <Button size="sm" variant="outline" onClick={onOpenImport}>{t("servers.addServer")}</Button>}
+          {!profiles.length && isRunning && <Button size="sm" variant="outline" onClick={onOpenImport}>{t("servers.addServer")}</Button>}
         </div>
       </section>
       {(isRunning || healthView.issue || healthView.state === "crashed") && <ConnectionStatus view={healthView} showHeading={healthView.state === "crashed"} hideSessionName={isRunning && !!healthView.session && [pickedName, sessionName].includes(healthView.session.display_name)}
@@ -274,13 +286,14 @@ export function HomeTab({
       <RecoveryNotice />
       {error && <ConnectionErrorCard key={error} error={error} onDismiss={onDismissError} actions={errorActions} />}
 
-      {recentRows.length>0 && <section className="atlas-recent" aria-label={t("atlas.recent")}>
+      {recentRows.length>0 && <MotionList as="section" className="atlas-recent" aria-label={t("atlas.recent")}>
         <h2 className="text-xs text-muted-foreground">{t("atlas.recent")}</h2>
         {recentRows.map(index=><ProfileChoice key={connectionProfileStorageKey(profiles[index]) || index} row={{index,profile:profiles[index]}} selectedIndex={selectedIndex}
           readyProfileMetadata={readyProfileMetadata} geoipByIp={geoipByIp} latencyByTag={latency.byTag} onSelect={index => { if (index !== selectedIndex) onSelect(index); }} compact />)}
-      </section>}
+      </MotionList>}
       <HomeTraffic key={[status.run_id,status.status,selectedKey].join(":")} samples={trafficLive.samples} current={current} vpnActive={isRunning} activeProfileName={activeName}/>
       <section className="atlas-panel atlas-route-summary">
+        <Route aria-hidden="true" size={20}/>
         <div className="min-w-0"><h2 className="text-sm font-semibold">{t("routingModes.title")}</h2>
           <p className="text-xs text-muted-foreground">{route && t("routingModes."+(route.reason || route.mode))}</p>
           <div className="flex flex-wrap gap-x-3 text-xs">
@@ -329,6 +342,7 @@ export function HomeTab({
     </div>
   );
 }
+
 
 export type IndexedHomeProfile = { index: number; profile: ConnectionProfile };
 export type HomeSubscriptionGroup = { id: string; rows: IndexedHomeProfile[] };
@@ -394,7 +408,8 @@ export function connectionProfileDisplay(
     const metadata = profile.engine === "xray"
       ? readyProfileMetadata.get(`${profile.subscriptionId}:${profile.key}`)
       : undefined;
-    const code = metadata?.country_code ?? "??";
+    const code = profile.engine === "xray" ? metadata?.country_code ?? "??"
+      : flagForProfile({ tag: profile.name, geoipByIp }).code;
     return {
       flag: code === "??" ? "🌐" : code,
       code,
@@ -444,7 +459,7 @@ function ProfileChoice({
   const display = connectionProfileDisplay(row.profile, readyProfileMetadata, geoipByIp, latencyByTag);
   const isSelected = row.index === selectedIndex;
   const picker = (
-    <button aria-pressed={isSelected}
+    <button data-atlas-choice={connectionProfileStorageKey(row.profile)} aria-pressed={isSelected}
       type="button"
       onClick={(e) => {
         e.stopPropagation();
@@ -454,8 +469,8 @@ function ProfileChoice({
       className="atlas-pick-row"
     >
       <FlagIcon code={display.code} size={compact ? 16 : 14} className="shrink-0 self-center" />
-      <span className="min-w-0 flex-1 font-medium"><span className="block truncate">{display.label}</span><ProfileHealthBadge profileRef={profileRef(row.profile)}/></span>
-      {compact && <span className="text-[10px] text-muted-foreground">{display.protocol}</span>}
+      <span className="min-w-0 flex-1 font-medium"><span className="block truncate">{flagLabel(display.label, display.code)}</span><ProfileHealthBadge profileRef={profileRef(row.profile)}/></span>
+
       <ServerLatency ms={display.ms} />
     </button>
   );
@@ -471,6 +486,7 @@ function GroupedHomeProfileRows({
   latencyByTag,
   onSelect,
   onSelectionDone,
+  query = "",
   mode,
 }: {
   profiles: ConnectionProfile[];
@@ -481,10 +497,24 @@ function GroupedHomeProfileRows({
   latencyByTag: Map<string, number>;
   onSelect: (index: number) => void;
   onSelectionDone?: () => void;
+  query?: string;
   mode: "picker" | "grid";
 }) {
   const { t } = useI18n();
   const grouped = groupHomeProfiles(profiles);
+  const matches = useServerMatch(query);
+  const searching = !!query.trim();
+  if (searching) {
+    const match = ({profile}: IndexedHomeProfile, provider?: string) => {
+      const {label,code} = connectionProfileDisplay(profile, readyProfileMetadata, geoipByIp, latencyByTag);
+      return matches(label,code,provider);
+    };
+    grouped.manual = grouped.manual.filter(row => match(row));
+    grouped.subscriptions = grouped.subscriptions.flatMap(group => {
+      const rows = group.rows.filter(row => match(row, subscriptionNames.get(group.id)));
+      return rows.length ? [{ ...group, rows }] : [];
+    });
+  }
   // Default to collapsed unless explicitly expanded by the user; persisted across tab switches
   const [expanded, setExpanded] = useState<Set<string>>(() =>
     loadExpandedSubscriptions(false),
@@ -500,6 +530,8 @@ function GroupedHomeProfileRows({
     });
   };
 
+  if (searching && !grouped.manual.length && !grouped.subscriptions.length)
+    return <li role="status" className="atlas-no-matches">{t("servers.noServersMatch")}</li>;
   const renderRows = (rows: IndexedHomeProfile[]) => rows.map((row) => (
     <li className="list-none" key={connectionProfileStorageKey(row.profile) ?? row.index}>
       <ProfileChoice
@@ -521,16 +553,16 @@ function GroupedHomeProfileRows({
         <li className="list-none">
           <div className="px-2 pb-1 pt-1 text-[10px] text-muted-foreground">{t("servers.manualServers")}</div>
           {mode === "grid" ? (
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            <MotionList className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {grouped.manual.map((row) => (
                 <ProfileChoice key={connectionProfileStorageKey(row.profile) ?? row.index} row={row} selectedIndex={selectedIndex} readyProfileMetadata={readyProfileMetadata} geoipByIp={geoipByIp} latencyByTag={latencyByTag} onSelect={onSelect} onSelectionDone={onSelectionDone} compact={false} showCheck />
               ))}
-            </div>
+            </MotionList>
           ) : <ul className="list-none space-y-1">{renderRows(grouped.manual)}</ul>}
         </li>
       )}
       {grouped.subscriptions.map((group) => {
-        const isExpanded = expanded.has(group.id);
+        const isExpanded = searching || expanded.has(group.id);
         return (
           <li className="list-none" key={group.id}>
             <button
@@ -542,19 +574,19 @@ function GroupedHomeProfileRows({
               }}
               onMouseDown={(e) => e.stopPropagation()}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[10px] text-muted-foreground hover:bg-secondary/80 hover:text-foreground transition"
-              aria-expanded={isExpanded}
+              aria-expanded={isExpanded} disabled={searching}
             >
               <ChevronDown className={cn("h-3 w-3 transition-transform", !isExpanded && "-rotate-90")} />
               <span className="min-w-0 flex-1 truncate font-medium">{subscriptionGroupLabel(group.id, subscriptionNames)}</span>
               <span className="normal-case rounded bg-background/50 px-1.5 py-0.2 text-[10px]">{group.rows.length}</span>
             </button>
-            {isExpanded && (mode === "grid" ? (
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 pt-1">
+            <MotionDisclosure open={isExpanded}>{mode === "grid" ? (
+              <MotionList className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 pt-1">
                 {group.rows.map((row) => (
                   <ProfileChoice key={connectionProfileStorageKey(row.profile) ?? row.index} row={row} selectedIndex={selectedIndex} readyProfileMetadata={readyProfileMetadata} geoipByIp={geoipByIp} latencyByTag={latencyByTag} onSelect={onSelect} onSelectionDone={onSelectionDone} compact={false} showCheck />
                 ))}
-              </div>
-            ) : <ul className="list-none space-y-1 pt-1">{renderRows(group.rows)}</ul>)}
+              </MotionList>
+            ) : <ul className="list-none space-y-1 pt-1">{renderRows(group.rows)}</ul>}</MotionDisclosure>
           </li>
         );
       })}
@@ -589,7 +621,12 @@ function ServerPicker({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement | null>(null);
+  function finishChoice() {
+    setOpen(false);
+    ref.current?.querySelector("button")?.focus({preventScroll:true});
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -599,11 +636,19 @@ function ServerPicker({
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        finishChoice();
+      }
     };
+    ref.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll:true });
+    const onFocus = (e: FocusEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("focusin", onFocus);
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onEsc);
     return () => {
+      window.removeEventListener("focusin", onFocus);
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onEsc);
     };
@@ -623,14 +668,16 @@ function ServerPicker({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          setQuery("");
           setOpen((value) => !value);
         }}
         onMouseDown={(e) => e.stopPropagation()}
         disabled={disabled || profiles.length === 0}
         className="atlas-server-trigger"
+        aria-expanded={open}
       >
         <FlagIcon code={selectedFlag.code} size={16} className="shrink-0" />
-        <span className="max-w-[180px] truncate font-medium">{selectedName}</span>
+        <span className="flex-1 truncate text-left font-medium">{flagLabel(selectedName,selectedFlag.code)}</span>
         <ServerLatency ms={selectedMs} compact />
         <ChevronDown
           className={cn(
@@ -648,15 +695,15 @@ function ServerPicker({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         >
+          <ServerSearch value={query} onChange={setQuery} />
           <ul className="space-y-1">
-            {/* "Auto" entry */}
-            <li>
+            <li hidden={!!query.trim()}>
               <button aria-pressed={selectedIndex === -1}
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(-1);
-                  setOpen(false);
+                  finishChoice();
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 className="atlas-pick-row"
@@ -670,9 +717,6 @@ function ServerPicker({
                 <span className="flex-1 truncate font-medium">
                   {t("servers.autoBestLatency")}
                 </span>
-                <span className="text-[10px] text-muted-foreground">
-                  urltest
-                </span>
               </button>
             </li>
             <GroupedHomeProfileRows
@@ -682,11 +726,9 @@ function ServerPicker({
               subscriptionNames={subscriptionNames}
               geoipByIp={geoipByIp}
               latencyByTag={latencyByTag}
-              onSelect={(idx) => {
-                onSelect(idx);
-                setOpen(false);
-              }}
-              onSelectionDone={() => setOpen(false)}
+              onSelect={onSelect}
+              onSelectionDone={finishChoice}
+              query={query}
               mode="picker"
             />
           </ul>

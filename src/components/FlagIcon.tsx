@@ -23,6 +23,14 @@ const FLAG_URLS = import.meta.glob(
   { eager: true, query: "?url", import: "default" },
 ) as Record<string, string>;
 
+/** Keep the stored tag intact. Only drop a leading emoji when its flag is already visible. */
+export function flagLabel(name: string, code?: string | null) {
+  if (!code || !/^[A-Z]{2}$/.test(code)) return name;
+  const emoji = Array.from(code, c => String.fromCodePoint(c.charCodeAt(0) - 65 + 0x1f1e6)).join("");
+  const clean = name.trimStart();
+  return clean.startsWith(emoji) ? clean.slice(emoji.length).trimStart() || name : name;
+}
+
 export interface FlagIconProps
   extends Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt"> {
   /** Two-letter ISO 3166-1 alpha-2 code, e.g. "RU", "DE", "NL". Case-insensitive. */

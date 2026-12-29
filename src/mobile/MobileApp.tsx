@@ -1,4 +1,6 @@
 import { useRecentServers } from "@/hooks/useRecentServers";
+import { useNavMotion } from "@/components/atlas/useNavMotion";
+import { usePageMotion } from "@/components/atlas/usePageMotion";
 import { recentBundleKey, recentProfileKey } from "./lib/serverGrouping";
 import { Button } from "@/components/Button";
 import {useServerCardChecks} from "./useServerCardChecks";
@@ -127,6 +129,9 @@ export default function MobileApp() {
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const reconnectPhase = useRef<"idle" | "connecting">("idle");
   const contentRef = useRef<HTMLElement | null>(null);
+  const motionPage = logsOpen ? "settings/logs" : activeTab;
+  const navRail = useNavMotion(activeTab);
+  usePageMotion(contentRef, motionPage, TABS.findIndex(tab => tab.id === activeTab), transitionDirection);
   const touchStart = useRef<TouchStart | null>(null);
 
   const subs = useSubscriptions();
@@ -680,7 +685,7 @@ export default function MobileApp() {
         )}
         <div
           key={`${activeTab}:${logsOpen ? "logs" : "main"}`}
-          className={`mobile-view-enter-${transitionDirection}`}
+          data-atlas-page={motionPage}
         >
           {activeTab === "home" && (
             <HomeScreen
@@ -723,7 +728,7 @@ export default function MobileApp() {
               subs={subs.subs}
               subFetching={subs.fetching}
               lastResult={subs.lastResult}
-              engine={vpn.engine}
+              manualRecords={manualRecords}
               onAddSub={async (input) => {
                 try {
                   await subs.add(input);
@@ -782,7 +787,7 @@ export default function MobileApp() {
       </SessionTraffic>
 
       {/* Bottom navigation. */}
-      <nav className="atlas-bottom-nav"><div>
+      <nav className="atlas-bottom-nav"><div ref={navRail}>
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = t.id === activeTab;
@@ -794,6 +799,7 @@ export default function MobileApp() {
                 aria-current={active ? "page" : undefined}
                 className="atlas-bottom-item"
               >
+                {active && <i className="atlas-nav-surface" aria-hidden="true" />}
                 <Icon aria-hidden="true" size={19} strokeWidth={active ? 2 : 1.6}/>
                 <span>{t.label}</span>
               </button>

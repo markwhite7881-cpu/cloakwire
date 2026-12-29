@@ -92,15 +92,15 @@ export function TrafficGraph({ points, label }: { points: TrafficPoint[]; label:
     <svg viewBox="0 0 1000 72" preserveAspectRatio="none" style={{ overflow: "hidden" }} role="img" aria-label={label}>
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
-          <stop stopColor="var(--accent-badge-text)" stopOpacity=".18"/>
+          <stop stopColor="var(--accent-badge-text)" stopOpacity=".24"/>
           <stop offset="1" stopColor="var(--accent-badge-text)" stopOpacity=".02"/>
         </linearGradient>
       </defs>
-      {[6, 37, BASELINE].map(y => <line key={y} x1="0" x2={WIDTH} y1={y} y2={y} stroke="var(--atlas-line)" />)}
+      {[6, 37, BASELINE].map(y => <line key={y} x1="0" x2={WIDTH} y1={y} y2={y} stroke="var(--atlas-line)" strokeDasharray="3 5" />)}
       <g ref={group}>
         <path d={graph.area} fill={`url(#${gradient})`}/>
         <path data-series="down" d={graph.down} fill="none" stroke="var(--accent-badge-text)"
-          strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+          strokeWidth="2.25" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
         <path data-series="up" d={graph.up} fill="none" stroke="currentColor" opacity=".7"
           strokeDasharray="4 3" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
         {single && (["down", "up"] as const).map(series =>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Gauge, Globe, ShieldCheck, Trash2, History } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Gauge, Globe, ShieldCheck, Trash2, History } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/Card";
 import { Button } from "@/components/Button";
 import { useI18n } from "@/lib/i18n";
@@ -69,17 +69,18 @@ export function HomeTraffic({ samples, current, vpnActive, activeProfileName, an
       <h2 className="text-sm font-semibold">{t(progress?"speedtest.title":"home.traffic")}</h2>
       <Button size="sm" variant="outline" disabled={!progress && testDisabled} onClick={progress?stop:start}><Gauge size={15}/>{t(progress ? "speedtest.stopTest" : androidRunId !== undefined && !vpnActive ? "speedtest.testDirect" : "nav.speedtest")}</Button>
     </div>
-    <div className="flex flex-wrap gap-x-4 text-xs tabular-nums text-muted-foreground">
-      <span>↓ {t("home.download")} {fmt(rates?.down??0)} Mbps</span><span>↑ {t("home.upload")} {fmt(rates?.up??0)} Mbps</span>
+    <div className="atlas-rates">
+      <span><ArrowDownLeft size={16} aria-hidden="true" />{t("home.download")} <b>{fmt(rates?.down??0)} Mbps</b></span>
+      <span><ArrowUpRight size={16} aria-hidden="true" />{t("home.upload")} <b>{fmt(rates?.up??0)} Mbps</b></span>
       {progress && <span>{t("speedtest."+phase)} · {Math.round(progress.progressPercent)}%</span>}
-      {!progress && current && <span>{t("home.totalTraffic")} ↓ {fmt(current.down_total/1048576)} MiB · ↑ {fmt(current.up_total/1048576)} MiB</span>}
+      {!progress && current && <span className="atlas-totals">{t("home.totalTraffic")} ↓ {fmt(current.down_total/1048576)} MiB · ↑ {fmt(current.up_total/1048576)} MiB</span>}
     </div>
     <TrafficGraph key={progress ? "test" : "live"} points={points} label={t(progress ? "speedtest.title" : "home.traffic")}/>
     {androidRunId !== undefined && !vpnActive && !testDisabled &&
       <p className="text-xs text-muted-foreground">{t("speedtest.directNotice")}</p>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    {lastResult && <p role="status" className="text-xs">{lastResult.serverName} · ↓ {fmt(lastResult.downloadSpeed)} / ↑ {fmt(lastResult.uploadSpeed)} Mbps · {lastResult.ping} ms</p>}
-    <details><summary className="text-xs text-muted-foreground cursor-pointer">{t("speedtest.recentHistory")} · {history.length}</summary>
+    {lastResult && <p role="status" className="text-xs">{lastResult.serverName} · ↓ {fmt(lastResult.downloadSpeed)} / ↑ {fmt(lastResult.uploadSpeed)} Mbps · {lastResult.ping} {t("common.ms")}</p>}
+    {history.length > 0 && <details><summary className="text-xs text-muted-foreground cursor-pointer">{t("speedtest.recentHistory")} · {history.length}</summary>
       {/* Recent Test History Card */}
       <Card className="atlas-history">
         <CardHeader className="pb-3">
@@ -90,80 +91,72 @@ export function HomeTraffic({ samples, current, vpnActive, activeProfileName, an
                 {t("speedtest.recentHistory")}
               </CardTitle>
             </div>
-            {history.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleClearHistory}
-              >
-                <Trash2 className="h-3 w-3" />
-                <span>{t("speedtest.clearHistory")}</span>
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleClearHistory}
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>{t("speedtest.clearHistory")}</span>
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
-          {history.length === 0 ? (
-            <p className="text-xs text-muted-foreground text-center py-4">
-              {t("speedtest.noHistory")}
-            </p>
-          ) : (
-            <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/80">
-              {history.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between p-3 gap-2 text-xs hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="flex items-center gap-2.5">
-                    {item.vpnActive ? (
-                      <ShieldCheck className="h-4 w-4 text-theme-accent shrink-0" />
-                    ) : (
-                      <Globe className="h-4 w-4 text-muted-foreground shrink-0" />
-                    )}
-                    <div>
-                      <p className="font-medium text-foreground">{item.serverName}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {new Date(item.timestamp).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          second: "2-digit",
-                        })}{" "}
-                        · {new Date(item.timestamp).toLocaleDateString()}
-                        {item.location ? ` · ${item.location}` : ""}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground break-words">
-                        {t("speedtest.jitter")} {fmt(item.jitter)} ms
-                        {item.clientIp && ` · ${t("speedtest.clientIp")} ${item.clientIp}`}
-                        {item.colo && ` · ${t("speedtest.colo")} ${item.colo}`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-right tabular-nums">
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Down</span>
-                      <span className="font-semibold text-foreground">
-                        {item.downloadSpeed.toFixed(1)} Mbps
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Up</span>
-                      <span className="font-semibold text-foreground">
-                        {item.uploadSpeed.toFixed(1)} Mbps
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-muted-foreground block">Ping</span>
-                      <span className="font-medium text-foreground">{item.ping} ms</span>
-                    </div>
+          <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/80">
+            {history.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between p-3 gap-2 text-xs hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  {item.vpnActive ? (
+                    <ShieldCheck className="h-4 w-4 text-theme-accent shrink-0" />
+                  ) : (
+                    <Globe className="h-4 w-4 text-muted-foreground shrink-0" />
+                  )}
+                  <div>
+                    <p className="font-medium text-foreground">{item.serverName}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {new Date(item.timestamp).toLocaleTimeString(locale, {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                      })}{" "}
+                      · {new Date(item.timestamp).toLocaleDateString(locale)}
+                      {item.location ? ` · ${item.location}` : ""}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground break-words">
+                      {t("speedtest.jitter")} {fmt(item.jitter)} {t("common.ms")}
+                      {item.clientIp && ` · ${t("speedtest.clientIp")} ${item.clientIp}`}
+                      {item.colo && ` · ${t("speedtest.colo")} ${item.colo}`}
+                    </p>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-right tabular-nums">
+                  <div>
+                    <span className="text-[10px] text-muted-foreground block">{t("home.download")}</span>
+                    <span className="font-semibold text-foreground">
+                      {fmt(item.downloadSpeed)} Mbps
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-muted-foreground block">{t("home.upload")}</span>
+                    <span className="font-semibold text-foreground">
+                      {fmt(item.uploadSpeed)} Mbps
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-muted-foreground block">{t("common.ping")}</span>
+                    <span className="font-medium text-foreground">{item.ping} {t("common.ms")}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
-    </details>
+    </details>}
   </section>;
 }

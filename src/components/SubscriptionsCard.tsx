@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pencil, ExternalLink, Loader2, RefreshCw, Rss, Trash2 } from "lucide-react";
+import { MotionDisclosure } from "./atlas/MotionDisclosure";
 import { Button } from "./Button";
 import { Badge } from "./Badge";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ export interface SubscriptionsCardProps {
   onApply?: () => void;
   available?: never;
 }
+
 
 export function SubscriptionsCard({
   subs,
@@ -58,7 +60,7 @@ export function SubscriptionsCard({
           {t("servers.providerMetaNote")}
         </p>
       </div>
-      {expanded && <div className="atlas-section-body space-y-2">
+      <MotionDisclosure open={expanded}><div className="atlas-section-body space-y-2">
         {subs.length === 0 && (
           <p className="rounded border border-border bg-card/40 p-3 text-[11px] text-muted-foreground">
             {t("servers.noSubscriptionsHint")}
@@ -81,7 +83,7 @@ export function SubscriptionsCard({
             />
           ))}
         </div>
-      </div>}
+      </div></MotionDisclosure>
     </div>
   );
 }
