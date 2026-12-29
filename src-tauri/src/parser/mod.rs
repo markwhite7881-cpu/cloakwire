@@ -23,7 +23,7 @@ mod vmess;
 
 use std::str::FromStr;
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::{STANDARD, URL_SAFE};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
@@ -42,9 +42,13 @@ pub enum Transport {
         host: Vec<String>,
         path: Option<String>,
     },
-    /// sing-box 1.11+ HTTP/2-based "xhttp" transport. Wire-compatible
-    /// with `http` for the basic fields, but sing-box distinguishes
-    /// them server-side, so we keep it as its own variant.
+    #[serde(rename = "httpupgrade")]
+    HttpUpgrade {
+        host: Vec<String>,
+        path: Option<String>,
+    },
+    /// XHTTP was formerly called SplitHTTP. Keep persisted entries readable.
+    #[serde(alias = "splithttp")]
     Xhttp {
         host: Vec<String>,
         path: Option<String>,
@@ -178,6 +182,9 @@ pub struct VlessOut {
     pub uuid: String,
     /// `flow` (only `xtls-rprx-vision` is currently meaningful in sing-box).
     pub flow: Option<String>,
+    /// Opaque provider option interpreted by the selected core.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encryption: Option<String>,
     pub transport: Transport,
     pub tls: TlsCfg,
 }
@@ -335,7 +342,7 @@ impl TuicOut {
 /// for VMess the legacy `vmess://...` (base64 of a JSON object) is
 /// also recognised.
 pub fn parse_link(raw: &str) -> Result<Outbound, ParseError> {
-    let trimmed = raw.trim();
+    let trimmed = raw.trim().trim_start_matches('\u{feff}').trim_start();
     if trimmed.is_empty() {
         return Err(ParseError::Empty);
     }
@@ -343,9 +350,17 @@ pub fn parse_link(raw: &str) -> Result<Outbound, ParseError> {
     // with a leading whitespace or trailing null byte). Normalise.
     let cleaned = trimmed.trim_end_matches('\0').trim();
 
-    let scheme = scheme_of(cleaned)
-        .ok_or_else(|| ParseError::UnknownScheme(cleaned.chars().take(40).collect()))?;
-    match scheme {
+    let scheme = scheme_of(cleaned).ok_or(ParseError::UnknownScheme)?;
+    // URI schemes are case-insensitive. The credentials and path are not.
+    let mut normalized;
+    let cleaned = if scheme.bytes().any(|b| b.is_ascii_uppercase()) {
+        normalized = cleaned.to_owned();
+        normalized[..scheme.len()].make_ascii_lowercase();
+        normalized.as_str()
+    } else {
+        cleaned
+    };
+    match &cleaned[..scheme.len()] {
         "vless" => vless::parse(cleaned),
         "vmess" => vmess::parse(cleaned),
         "trojan" => trojan::parse(cleaned),
@@ -364,7 +379,7 @@ pub fn parse_link(raw: &str) -> Result<Outbound, ParseError> {
 /// * or a Clash YAML (recognised by leading `port:` after YAML header —
 ///   delegated to Этап 3's config generator).
 pub fn parse_links(text: &str) -> Result<Vec<Outbound>, ParseError> {
-    let text = text.trim();
+    let text = text.trim().trim_start_matches('\u{feff}');
     if text.is_empty() {
         return Ok(Vec::new());
     }
@@ -378,8 +393,8 @@ pub fn parse_links(text: &str) -> Result<Vec<Outbound>, ParseError> {
         return lines.into_iter().map(parse_link).collect();
     }
     // Otherwise assume base64. Pick STANDARD vs URL_SAFE based on charset.
-    let decoded = decode_base64_loose(text)
-        .map_err(|_| ParseError::Base64(text.chars().take(40).collect()))?;
+    let decoded =
+        decode_base64_loose(text).map_err(|_| ParseError::Base64("subscription".into()))?;
     let decoded = String::from_utf8_lossy(&decoded).into_owned();
     let lines: Vec<&str> = decoded
         .lines()
@@ -403,30 +418,36 @@ fn scheme_of(s: &str) -> Option<&str> {
     Some(scheme)
 }
 
-/// Best-effort base64 decode. Tries URL_SAFE first, then STANDARD,
-/// both with and without padding.
-fn decode_base64_loose(s: &str) -> Result<Vec<u8>, ()> {
-    let cleaned: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    // Try with padding restored first.
-    let pad = |mut t: String| {
-        while t.len() % 4 != 0 {
-            t.push('=');
-        }
-        t
+/// Share links use non-HTTP schemes. Rewriting them as HTTP erased an
+/// explicit :80, while host_str() left IPv6 brackets in core configs.
+fn share_endpoint(raw: &str) -> Result<(url::Url, String, u16), ParseError> {
+    let url = url::Url::parse(raw).map_err(|e| ParseError::Url(e.to_string()))?;
+    let host = url
+        .host_str()
+        .ok_or_else(|| ParseError::Missing("host".into()))?;
+    let host = match url::Host::parse(host).map_err(|e| ParseError::Url(e.to_string()))? {
+        url::Host::Ipv6(ip) => ip.to_string(),
+        host => host.to_string(),
     };
-    if let Ok(b) = URL_SAFE_NO_PAD.decode(&cleaned) {
-        return Ok(b);
+    let port = url
+        .port()
+        .filter(|p| *p != 0)
+        .ok_or_else(|| ParseError::Port("missing or zero".into()))?;
+    Ok((url, host, port))
+}
+
+/// Accept wrapped standard or URL-safe base64, with optional padding.
+fn decode_base64_loose(s: &str) -> Result<Vec<u8>, ()> {
+    let mut data: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    while data.len() % 4 != 0 {
+        data.push('=');
     }
-    if let Ok(b) = URL_SAFE_NO_PAD.decode(pad(cleaned.clone())) {
-        return Ok(b);
-    }
-    if let Ok(b) = STANDARD.decode(&cleaned) {
-        return Ok(b);
-    }
-    if let Ok(b) = STANDARD.decode(pad(cleaned)) {
-        return Ok(b);
-    }
-    Err(())
+    let engine = if data.contains(['-', '_']) {
+        URL_SAFE
+    } else {
+        STANDARD
+    };
+    engine.decode(data).map_err(|_| ())
 }
 
 /// Percentage-decode a string. Errors are non-fatal — we return the
@@ -454,6 +475,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn import_regression_incomplete_input_is_not_echoed_in_errors() {
+        for error in [
+            parse_link("private-fixture!").unwrap_err(),
+            parse_links("private-fixture!").unwrap_err(),
+            parse_link("vmess://private-fixture!").unwrap_err(),
+            parse_link("ss://private-fixture!@host.invalid:443").unwrap_err(),
+            parse_link("ss://private-fixture!").unwrap_err(),
+        ] {
+            assert!(!error.to_string().contains("private-fixture"));
+            assert!(!serde_json::to_string(&error)
+                .unwrap()
+                .contains("private-fixture"));
+        }
+    }
+
+    #[test]
+    fn import_regression_sip002_plain_credentials_slash_and_case() {
+        for scheme in ["ss", "SS", "shadowsocks"] {
+            let link = format!("{scheme}://2022-blake3-aes-128-gcm:abc%2Bdef%2F%3D%3D@[2001:db8::1]:443/?plugin=obfs-local%3Bobfs%3Dhttp#Node");
+            let Outbound::Shadowsocks(profile) = parse_link(&link).unwrap() else {
+                panic!()
+            };
+            assert_eq!(profile.password, "abc+def/==");
+            assert_eq!(profile.server, "2001:db8::1");
+            assert_eq!(profile.plugin_opts.as_deref(), Some("obfs=http"));
+        }
+    }
+
+    #[test]
+    fn import_regression_base64_password_is_not_url_decoded_twice() {
+        let auth = STANDARD.encode("aes-128-gcm:keep%2Fthis");
+        let Outbound::Shadowsocks(profile) =
+            parse_link(&format!("ss://{auth}@host.invalid:443")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(profile.password, "keep%2Fthis");
+        let legacy = STANDARD.encode("aes-128-gcm:password@host.invalid:443");
+        assert!(parse_link(&format!("ss://{legacy}#name@example")).is_ok());
+    }
+
+    #[test]
     fn detects_scheme() {
         assert_eq!(scheme_of("vless://x"), Some("vless"));
         assert_eq!(scheme_of("SS://x"), Some("SS"));
@@ -467,6 +530,40 @@ mod tests {
         let s = "hello world";
         let enc = STANDARD.encode(s);
         assert_eq!(decode_base64_loose(&enc).unwrap(), s.as_bytes());
+    }
+
+    #[test]
+    fn compat_share_links_retain_port_80_and_unbracket_ipv6_for_both_cores() {
+        for credentials in [
+            "vless://11111111-2222-4333-8444-555555555555",
+            "trojan://pw",
+            "hy2://pw",
+            "tuic://11111111-2222-4333-8444-555555555555:pw",
+        ] {
+            for port in [80, 443] {
+                let outbound =
+                    parse_link(&format!("{credentials}@[2001:db8::42]:{port}#test")).unwrap();
+                let json = outbound.to_singbox_json();
+                assert_eq!(json["server"], "2001:db8::42");
+                assert_eq!(json["server_port"], port);
+            }
+            assert!(parse_link(&format!("{credentials}@host.test")).is_err());
+            assert!(parse_link(&format!("{credentials}@host.test:0")).is_err());
+        }
+    }
+
+    #[test]
+    fn compat_raw_alias_and_optional_short_id_are_supported_without_dropping_reality() {
+        let link = "vless://11111111-2222-4333-8444-555555555555@host.test:443?type=raw&security=reality&fp=chrome&pbk=example&sni=cdn.test";
+        let parsed = parse_link(link).unwrap().to_singbox_json();
+        assert_eq!(parsed["tls"]["reality"]["public_key"], "example");
+        assert!(parsed.get("transport").is_none());
+    }
+
+    #[test]
+    fn compat_padded_url_safe_subscription_and_bom_are_decoded() {
+        assert_eq!(b64_try("8J-YgA==").unwrap(), "😀".as_bytes());
+        assert!(parse_link("\u{feff}trojan://test@host.test:443").is_ok());
     }
 
     #[test]

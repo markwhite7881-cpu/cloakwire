@@ -4,35 +4,19 @@
 //!   vless://UUID@host:port?type=...&security=...&flow=...&sni=...&fp=...&pbk=...&sid=...&spx=...
 //!         &alpn=...&path=...&host=...&serviceName=...#name
 //!
-//! `type` ∈ {tcp, ws, grpc, http, h2}
+//! `type` ∈ {tcp/raw, ws/websocket, grpc, http, h2, httpupgrade, xhttp/splithttp}
 //! `security` ∈ {none, tls, reality}
 //! `flow` — only "xtls-rprx-vision" is meaningful; pass-through otherwise.
-
-use url::Url;
 
 use super::{pct_decode, EchCfg, Outbound, ParseError, RealityCfg, TlsCfg, Transport, VlessOut};
 
 pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
-    // url::Url doesn't accept `vless://` (it's not a registered scheme
-    // and the URL crate is strict). Workaround: swap the scheme, parse,
-    // then re-read.
-    let swapped = raw.replacen("vless://", "http://", 1);
-    let url = Url::parse(&swapped).map_err(|e| ParseError::Url(e.to_string()))?;
-
-    let host = url
-        .host_str()
-        .ok_or(ParseError::Missing("host".to_string()))?
-        .to_string();
-    let port = url
-        .port()
-        .ok_or_else(|| ParseError::Port("missing".into()))?;
+    let (url, host, port) = super::share_endpoint(raw)?;
 
     let uuid = match url.username() {
         "" => return Err(ParseError::Missing("uuid".to_string())),
         u => pct_decode(u),
     };
-    // url::Url percent-decodes the username; we don't need pct_decode here
-    // for `uuid`, but the rest of the params come pre-decoded.
 
     let params: std::collections::HashMap<String, String> = url
         .query_pairs()
@@ -57,18 +41,22 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
         port,
         uuid,
         flow,
+        encryption: params
+            .get("encryption")
+            .filter(|s| !s.is_empty() && *s != "none")
+            .cloned(),
         transport,
         tls,
     }))
 }
 
-fn parse_transport(
+pub(super) fn parse_transport(
     type_p: &str,
     p: &std::collections::HashMap<String, String>,
 ) -> Result<Transport, ParseError> {
     match type_p {
-        "tcp" | "" => Ok(Transport::Tcp),
-        "ws" => {
+        "tcp" | "raw" | "" => Ok(Transport::Tcp),
+        "ws" | "websocket" => {
             let path = p.get("path").cloned();
             let host = p.get("host").cloned().unwrap_or_default();
             let mut headers = Vec::new();
@@ -77,6 +65,15 @@ fn parse_transport(
             }
             Ok(Transport::Ws { path, headers })
         }
+        "httpupgrade" => Ok(Transport::HttpUpgrade {
+            host: p
+                .get("host")
+                .filter(|h| !h.is_empty())
+                .cloned()
+                .into_iter()
+                .collect(),
+            path: p.get("path").cloned(),
+        }),
         "http" | "h2" => {
             let host = p
                 .get("host")
@@ -87,10 +84,8 @@ fn parse_transport(
                 path: p.get("path").cloned(),
             })
         }
-        // sing-box 1.11+ introduces the "xhttp" transport (HTTP/2 with
-        // optional upgrade). It is wire-compatible with `http` for
-        // the basic fields, but sing-box distinguishes them server-side.
-        "xhttp" => {
+        // Keep XHTTP distinct from the legacy HTTP transport.
+        "xhttp" | "splithttp" => {
             let host = p
                 .get("host")
                 .map(|h| h.split(',').map(str::trim).map(String::from).collect())
@@ -102,7 +97,7 @@ fn parse_transport(
             })
         }
         "grpc" => Ok(Transport::Grpc {
-            service_name: p.get("serviceName").cloned(),
+            service_name: p.get("serviceName").or_else(|| p.get("path")).cloned(),
             idle_timeout: p.get("idleTimeout").cloned(),
             ping_timeout: p.get("pingTimeout").cloned(),
         }),
@@ -136,10 +131,7 @@ fn parse_tls(
             .get("pbk")
             .cloned()
             .ok_or(ParseError::Missing("pbk (Reality public key)".to_string()))?;
-        let sid = p
-            .get("sid")
-            .cloned()
-            .ok_or(ParseError::Missing("sid (Reality short id)".to_string()))?;
+        let sid = p.get("sid").cloned().unwrap_or_default();
         Some(RealityCfg {
             public_key: pbk,
             short_id: sid,

@@ -59,10 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           app="$ANDROID_PROJECT/app"
-          libbox="$app/libs/libbox.aar"
           mkdir -p "$app/libs" "$app/src/main/assets"
-          curl -fsSL --retry 3 'https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.4-lx.35/libbox-1.14.4-lx.35.aar' -o "$libbox"
-          echo "e5cfd79364316150acd5c9ddbb5d6d8c749f1ce4a590f9a3eaa408f949b8fd7b  $libbox" | sha256sum -c -
+          python3 scripts/prepare_core.py --engine sing-box --target aarch64-linux-android
           python3 scripts/prepare-xray-sidecar.py --target aarch64-linux-android
 
           # Only the unversioned local HEV and geodata inputs come from this

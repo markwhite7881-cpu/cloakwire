@@ -808,10 +808,12 @@ mod tests {
     }
     #[tokio::test]
     async fn recovery_snapshot_ignores_catalog_revision_but_not_manual_stop() {
-        let pm = Arc::new(ProcessManager::new());
+        // A mutation of the application singleton cancels concurrent switch tests.
+        let catalog = Arc::new(diagnostics::sources::SourceCatalog::default());
+        let pm = Arc::new(ProcessManager::with_catalog(catalog.clone()));
         let ticket = pm.begin_ready_profile_check();
         {
-            let _mutation = diagnostics::sources::catalog_mutation().unwrap();
+            let _mutation = catalog.mutation().unwrap();
         }
         assert!(pm.is_launch_check_current(ticket, true));
         assert!(!pm.is_launch_check_current(ticket, false));

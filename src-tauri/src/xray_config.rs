@@ -27,6 +27,80 @@ use crate::parser::{Outbound, TlsCfg, Transport};
 /// xray socks inbound port (loopback). Mirrors
 /// `CloakwireVpnService.SOCKS_INBOUND_PORT`.
 pub const SOCKS_INBOUND_PORT: u16 = 10808;
+
+/// The provider snapshot stays byte-for-byte intact. Only runtime copies use
+/// Xray's flat settings. Never choose a server or an account by array order.
+pub(crate) fn upgrade_outbound(outbound: &mut Value) -> AppResult<()> {
+    let protocol = outbound["protocol"].as_str().unwrap_or_default();
+    let (key, user_required, supports_users) = match protocol {
+        "vless" | "vmess" => ("vnext", true, true),
+        "http" | "socks" => ("servers", false, true),
+        "trojan" | "shadowsocks" => ("servers", false, false),
+        _ => return Ok(()),
+    };
+    let Some(settings) = outbound.get_mut("settings").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    let Some(legacy) = settings.remove(key) else {
+        return Ok(());
+    };
+    let invalid = || AppError::Unsupported("invalid or ambiguous Xray outbound settings".into());
+    let mut server = single_object(legacy).ok_or_else(invalid)?;
+    if supports_users {
+        match server.remove("users") {
+            Some(Value::Array(users)) if users.is_empty() && !user_required => {}
+            Some(users) => {
+                let account = single_object(users).ok_or_else(invalid)?;
+                if account.contains_key("address") || account.contains_key("port") {
+                    return Err(invalid());
+                }
+                merge_settings(&mut server, account).ok_or_else(invalid)?;
+            }
+            None if user_required => return Err(invalid()),
+            None => {}
+        }
+    }
+    merge_settings(settings, server).ok_or_else(invalid)
+}
+
+fn single_object(value: Value) -> Option<Map<String, Value>> {
+    match value {
+        Value::Array(mut entries) if entries.len() == 1 => match entries.pop()? {
+            Value::Object(item) => Some(item),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn merge_settings(target: &mut Map<String, Value>, source: Map<String, Value>) -> Option<()> {
+    for (key, value) in source {
+        if target.get(&key).is_some_and(|existing| existing != &value) {
+            return None;
+        }
+        target.insert(key, value);
+    }
+    Some(())
+}
+
+/// Metadata is read before runtime conversion, so both formats occur here.
+pub(crate) fn endpoint(settings: &Value) -> Option<(String, u16)> {
+    let server = settings
+        .get("vnext")
+        .or_else(|| settings.get("servers"))
+        .map(|entries| &entries[0])
+        .unwrap_or(settings);
+    let host = server
+        .get("address")
+        .or_else(|| server.get("server"))?
+        .as_str()?
+        .trim();
+    let port = u16::try_from(server.get("port")?.as_u64()?).ok()?;
+    if host.is_empty() || host.len() > 253 || port == 0 {
+        return None;
+    }
+    Some((host.to_owned(), port))
+}
 /// In-app protected SOCKS5 dialer port. Mirrors
 /// `CloakwireVpnService.PROTECTED_PROXY_PORT`.
 pub const PROTECTED_PROXY_PORT: u16 = 10810;
@@ -200,6 +274,7 @@ pub fn normalize_bundle(mut config: Value) -> AppResult<Value> {
 
     let mut has_protected = false;
     for outbound in outbounds.iter_mut() {
+        upgrade_outbound(outbound)?;
         let tag = outbound.get("tag").and_then(Value::as_str).unwrap_or("");
         if tag == PROTECTED_TAG {
             has_protected = true;
@@ -279,11 +354,7 @@ fn protected_outbound() -> Value {
     json!({
         "tag": PROTECTED_TAG,
         "protocol": "socks",
-        "settings": {
-            "servers": [
-                { "address": "127.0.0.1", "port": PROTECTED_PROXY_PORT },
-            ],
-        },
+        "settings": { "address": "127.0.0.1", "port": PROTECTED_PROXY_PORT },
     })
 }
 
@@ -312,7 +383,7 @@ fn socks_inbound() -> Value {
 /// excluded from the TUN, so its direct dials bypass the tunnel
 /// without the chain.
 /// `None` = not representable in xray (Hysteria2, TUIC, unsupported
-/// links, xhttp transport).
+/// links, or legacy H2 transports removed by Xray).
 fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
     let (tag, server, port, protocol, settings, transport, tls) = match outbound {
         Outbound::Vless(o) => (
@@ -321,15 +392,11 @@ fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
             o.port,
             "vless",
             json!({
-                "vnext": [{
-                    "address": o.server,
-                    "port": o.port,
-                    "users": [{
-                        "id": o.uuid,
-                        "encryption": "none",
-                        "flow": o.flow.clone().unwrap_or_default(),
-                    }],
-                }],
+                "address": o.server,
+                "port": o.port,
+                "id": o.uuid,
+                "encryption": o.encryption.as_deref().unwrap_or("none"),
+                "flow": o.flow.clone().unwrap_or_default(),
             }),
             &o.transport,
             &o.tls,
@@ -340,15 +407,10 @@ fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
             o.port,
             "vmess",
             json!({
-                "vnext": [{
-                    "address": o.server,
-                    "port": o.port,
-                    "users": [{
-                        "id": o.uuid,
-                        "alterId": o.alter_id,
-                        "security": vmess_security(&o.cipher),
-                    }],
-                }],
+                "address": o.server,
+                "port": o.port,
+                "id": o.uuid,
+                "security": vmess_security(&o.cipher),
             }),
             &o.transport,
             &o.tls,
@@ -359,11 +421,9 @@ fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
             o.port,
             "trojan",
             json!({
-                "servers": [{
-                    "address": o.server,
-                    "port": o.port,
-                    "password": o.password,
-                }],
+                "address": o.server,
+                "port": o.port,
+                "password": o.password,
             }),
             &o.transport,
             &o.tls,
@@ -374,12 +434,10 @@ fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
             o.port,
             "shadowsocks",
             json!({
-                "servers": [{
-                    "address": o.server,
-                    "port": o.port,
-                    "method": o.method,
-                    "password": o.password,
-                }],
+                "address": o.server,
+                "port": o.port,
+                "method": o.method,
+                "password": o.password,
             }),
             &Transport::Tcp,
             &TlsCfg::default(),
@@ -387,7 +445,7 @@ fn outbound_to_xray(outbound: &Outbound, chain: bool) -> Option<Value> {
         Outbound::Hysteria2(_) | Outbound::Tuic(_) | Outbound::Unsupported { .. } => return None,
     };
 
-    if server.is_empty() || port == 0 {
+    if server.is_empty() || port == 0 || matches!(transport, Transport::Http { .. }) {
         return None;
     }
 
@@ -443,21 +501,26 @@ fn stream_settings(transport: &Transport, tls: &TlsCfg) -> Value {
             stream.insert("network".into(), json!("ws"));
             stream.insert("wsSettings".into(), Value::Object(ws));
         }
-        Transport::Http { host, path } | Transport::Xhttp { host, path, .. } => {
-            // xray has no xhttp; the plain HTTP/2 transport is the
-            // closest representable mapping.
+        Transport::Xhttp { host, path, .. } | Transport::HttpUpgrade { host, path } => {
             let mut http = Map::new();
-            if !host.is_empty() {
-                http.insert("host".into(), json!(host));
+            if let Some(h) = host.first().filter(|h| !h.is_empty()) {
+                http.insert("host".into(), json!(h));
             }
-            if let Some(p) = path {
-                if !p.is_empty() {
-                    http.insert("path".into(), json!(p));
+            if let Some(p) = path.as_ref().filter(|p| !p.is_empty()) {
+                http.insert("path".into(), json!(p));
+            }
+            if let Transport::Xhttp { mode, .. } = transport {
+                if let Some(m) = mode.as_ref().filter(|m| !m.is_empty()) {
+                    http.insert("mode".into(), json!(m));
                 }
+                stream.insert("network".into(), json!("xhttp"));
+                stream.insert("xhttpSettings".into(), Value::Object(http));
+            } else {
+                stream.insert("network".into(), json!("httpupgrade"));
+                stream.insert("httpupgradeSettings".into(), Value::Object(http));
             }
-            stream.insert("network".into(), json!("http"));
-            stream.insert("httpSettings".into(), Value::Object(http));
         }
+        Transport::Http { .. } => unreachable!("legacy HTTP transport filtered before mapping"),
         Transport::Grpc { service_name, .. } => {
             stream.insert("network".into(), json!("grpc"));
             stream.insert(
@@ -524,6 +587,7 @@ mod tests {
             server: "example.com".into(),
             port: 443,
             uuid: "11111111-2222-3333-4444-555555555555".into(),
+            encryption: None,
             flow: Some("xtls-rprx-vision".into()),
             transport: Transport::Ws {
                 path: Some("/ws".into()),
@@ -566,7 +630,9 @@ mod tests {
             p1["streamSettings"]["sockopt"]["dialerProxy"],
             json!(PROTECTED_TAG)
         );
-        let user = &p1["settings"]["vnext"][0]["users"][0];
+        let user = &p1["settings"];
+        assert_eq!(user["address"], "example.com");
+        assert_eq!(outbounds[3]["settings"]["port"], PROTECTED_PROXY_PORT);
         assert_eq!(user["id"], json!("11111111-2222-3333-4444-555555555555"));
         assert_eq!(user["flow"], json!("xtls-rprx-vision"));
         let stream = &p1["streamSettings"];
@@ -586,6 +652,7 @@ mod tests {
             server: "re.example".into(),
             port: 443,
             uuid: "u".into(),
+            encryption: None,
             flow: None,
             transport: Transport::Tcp,
             tls: TlsCfg {
@@ -672,7 +739,7 @@ mod tests {
             .iter()
             .find(|o| o["tag"] == json!("t1"))
             .unwrap();
-        assert_eq!(trojan["settings"]["servers"][0]["password"], json!("pw"));
+        assert_eq!(trojan["settings"]["password"], json!("pw"));
         let vmess = config["outbounds"]
             .as_array()
             .unwrap()
@@ -703,6 +770,99 @@ mod tests {
     }
 
     #[test]
+    fn modern_xray_normalizes_only_outbounds_and_keeps_protected_chain() {
+        let config = normalize_bundle(json!({
+            "dns":{"servers":["localhost"]},
+            "outbounds":[
+                {"tag":"one","protocol":"vless","settings":{"vnext":[{"address":"host.test","port":443,"users":[{"id":"test","encryption":"none","flow":"xtls-rprx-vision"}]}]},"streamSettings":{"sockopt":{"dialerProxy":"relay"}}},
+                {"tag":"relay","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1081,"users":[{"user":"test","pass":"fixture"}]}]}},
+                {"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"AsIs"}}
+            ]
+        })).unwrap();
+        assert_eq!(config["dns"]["servers"][0], "localhost");
+        let obs = &config["outbounds"];
+        assert_eq!(obs[0]["settings"]["id"], "test");
+        assert_eq!(obs[0]["settings"]["flow"], "xtls-rprx-vision");
+        assert!(obs[0]["settings"].get("vnext").is_none());
+        assert_eq!(obs[0]["streamSettings"]["sockopt"]["dialerProxy"], "relay");
+        assert_eq!(obs[1]["settings"]["pass"], "fixture");
+        assert_eq!(
+            obs[1]["streamSettings"]["sockopt"]["dialerProxy"],
+            PROTECTED_TAG
+        );
+        assert_eq!(obs[2]["settings"]["domainStrategy"], "AsIs");
+        assert_eq!(normalize_bundle(config.clone()).unwrap(), config);
+    }
+
+    #[test]
+    fn modern_xray_rejects_ambiguous_legacy_settings_without_disclosing_credentials() {
+        for settings in [
+            json!({"vnext":[{"users":[{"id":"secret-a"},{"id":"secret-b"}]}]}),
+            json!({"vnext":[{"address":"one"},{"address":"two"}]}),
+            json!({"address":"one","vnext":[{"address":"two","users":[{"id":"secret-a"}]}]}),
+        ] {
+            let error =
+                normalize_bundle(json!({"outbounds":[{"protocol":"vless","settings":settings}]}))
+                    .unwrap_err();
+            assert!(!error.to_string().contains("secret"));
+        }
+    }
+
+    #[test]
+    fn compat_provider_encryption_survives_storage_session_and_diagnostics() {
+        let v = crate::parser::parse_link("vless://11111111-2222-4333-8444-555555555555@host.test:443?encryption=provider%2Boption&type=tcp#test").unwrap();
+        let restored: Outbound = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+        assert_eq!(restored.to_singbox_json()["encryption"], "provider+option");
+        let links = [restored];
+        for cfg in [
+            link_config(&links).unwrap(),
+            test_config(&links).unwrap().config,
+        ] {
+            assert_eq!(
+                cfg["outbounds"][0]["settings"]["encryption"],
+                "provider+option"
+            );
+        }
+    }
+
+    #[test]
+    fn compat_httpupgrade_preserves_host_and_path_in_both_cores() {
+        use base64::Engine as _;
+        let vmess = base64::engine::general_purpose::STANDARD.encode(
+            br#"{"add":"host.invalid","port":443,"id":"11111111-2222-4333-8444-555555555555","net":"httpupgrade","host":"cdn.invalid","path":"/a","tls":"tls"}"#);
+        for link in [
+            "vless://11111111-2222-4333-8444-555555555555@host.invalid:443?type=httpupgrade&host=cdn.invalid&path=%2Fa&security=tls".to_owned(),
+            "trojan://fixture@host.invalid:443?type=httpupgrade&host=cdn.invalid&path=%2Fa".to_owned(),
+            format!("vmess://{vmess}"),
+        ] {
+            let parsed = crate::parser::parse_link(&link).unwrap();
+            assert_eq!(parsed.to_singbox_json()["transport"], json!({"type":"httpupgrade","host":"cdn.invalid","path":"/a"}));
+            let config = link_config(&[parsed]).unwrap();
+            let stream = &config["outbounds"][0]["streamSettings"];
+            assert_eq!(stream["network"], "httpupgrade");
+            assert_eq!(stream["httpupgradeSettings"],json!({"host":"cdn.invalid","path":"/a"}));
+        }
+    }
+
+    #[test]
+    fn modern_xray_xhttp_keeps_transport_in_session_and_latency_test() {
+        let link = crate::parser::parse_link("vless://11111111-2222-4333-8444-555555555555@host.test:443?security=tls&type=xhttp&host=cdn.test&path=%2Fnews&mode=packet-up#server").unwrap();
+        let links = [link];
+        for config in [
+            link_config(&links).unwrap(),
+            test_config(&links).unwrap().config,
+        ] {
+            let proxy = &config["outbounds"][0];
+            assert_eq!(proxy["streamSettings"]["network"], "xhttp");
+            assert_eq!(
+                proxy["streamSettings"]["xhttpSettings"],
+                json!({"host":"cdn.test","path":"/news","mode":"packet-up"})
+            );
+            assert_eq!(proxy["settings"]["address"], "host.test");
+        }
+    }
+
+    #[test]
     fn normalize_bundle_chains_dialers_and_keeps_the_rest() {
         let bundle = json!({
             "log": { "loglevel": "info" },
@@ -712,7 +872,7 @@ mod tests {
             ],
             "outbounds": [
                 { "tag": "proxy", "protocol": "vless",
-                  "settings": { "vnext": [] } },
+                  "settings": { "vnext": [{"address":"192.0.2.1","port":443,"users":[{"id":"fixture","encryption":"none"}]}] } },
                 { "tag": "selector", "protocol": "selector",
                   "settings": { "outbounds": ["proxy", "direct"] } },
                 { "tag": "direct", "protocol": "freedom" },

@@ -49,7 +49,10 @@ pub(super) fn candidate(engine: EngineKind, port: u16, user: &str) -> Value {
             json!({"outbounds":[{"type":"vless","tag":"selected","server":"127.0.0.1","server_port":port,"uuid":user}]})
         }
         EngineKind::Xray => {
-            json!({"outbounds":[{"protocol":"vless","tag":"selected","settings":{"vnext":[{"address":"127.0.0.1","port":port,"users":[{"id":user,"encryption":"none"}]}]}}]})
+            let mut proxy = json!({"protocol":"vless","tag":"selected","settings":{"vnext":[{"address":"127.0.0.1","port":port,"users":[{"id":user,"encryption":"none"}]}]}});
+            // Exercise the same migration as a saved pre-upgrade subscription.
+            crate::xray_config::upgrade_outbound(&mut proxy).unwrap();
+            json!({"outbounds":[proxy]})
         }
     }
 }

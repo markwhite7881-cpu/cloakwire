@@ -9,8 +9,6 @@
 //! Full configurations remain backend-owned. Link-list results contain parsed
 //! outbounds, while parse failures expose only opaque item positions.
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use base64::Engine as _;
 use serde_json::Value;
 
 use crate::commands::{ParseFailure, ParseLinksResult};
@@ -38,6 +36,7 @@ enum DetectedEngine {
 }
 
 pub fn classify_payload(bytes: &[u8], content_type: Option<&str>) -> AppResult<ClassifiedPayload> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let first = bytes
         .iter()
         .copied()
@@ -156,7 +155,7 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
     };
     let get_i64 = |k: &str| -> Option<i64> {
         map.get(Value::String(k.to_string()))
-            .and_then(Value::as_i64)
+            .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
     };
     let get_u16 = |k: &str| -> Option<u16> {
         let n = get_i64(k)?;
@@ -169,7 +168,7 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
 
     let name = get_str("name").unwrap_or_else(|| "Clash proxy".into());
     let server = get_str("server")?;
-    let port = get_u16("port")?;
+    let port = get_u16("port").filter(|port| *port != 0)?;
     let kind = get_str("type")?.to_ascii_lowercase();
     let sni = get_str("sni").or_else(|| get_str("servername"));
     let alpn: Vec<String> = map
@@ -181,10 +180,13 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
                 .collect()
         })
         .unwrap_or_default();
-    let fp = get_str("fingerprint").or_else(|| get_str("client-fingerprint"));
+    let fp = get_str("client-fingerprint").or_else(|| get_str("fingerprint"));
     let skip_verify = get_bool("skip-cert-verify").unwrap_or(false);
     let mut tls = TlsCfg {
-        enabled: get_bool("tls").unwrap_or(false),
+        enabled: get_bool("tls").unwrap_or(matches!(
+            kind.as_str(),
+            "trojan" | "hy2" | "hysteria2" | "tuic"
+        )),
         server_name: sni,
         alpn,
         fingerprint: fp,
@@ -203,21 +205,18 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            if !pk.is_empty() || !sid.is_empty() {
-                let spx = reality_map
+            if pk.is_empty() {
+                return None;
+            }
+            tls.enabled = true;
+            tls.reality = Some(RealityCfg {
+                public_key: pk,
+                short_id: sid,
+                spider_x: reality_map
                     .get(Value::String("spider-x".into()))
                     .and_then(Value::as_str)
-                    .map(str::to_owned);
-                let mut reality = RealityCfg {
-                    public_key: pk,
-                    short_id: sid,
-                    spider_x: None,
-                };
-                if let Some(value) = spx {
-                    reality.spider_x = Some(value);
-                }
-                tls.reality = Some(reality);
-            }
+                    .map(str::to_owned),
+            });
         }
     }
 
@@ -225,7 +224,7 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
 
     match kind.as_str() {
         "vless" => {
-            let uuid = get_str("uuid").unwrap_or_default();
+            let uuid = get_str("uuid").filter(|s| !s.is_empty())?;
             let flow = get_str("flow");
             let out = VlessOut {
                 tag: name,
@@ -233,7 +232,8 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
                 port,
                 uuid,
                 flow,
-                transport: transport.unwrap_or(Transport::Tcp),
+                encryption: get_str("encryption").filter(|v| !v.is_empty() && v != "none"),
+                transport: transport?,
                 tls,
             };
             Some(Outbound::Vless(out))
@@ -255,7 +255,7 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
                 uuid,
                 alter_id: aid,
                 cipher,
-                transport: transport.unwrap_or(Transport::Tcp),
+                transport: transport?,
                 tls,
             }))
         }
@@ -264,7 +264,7 @@ fn parse_clash_proxy(value: &serde_yaml::Value) -> Option<crate::parser::Outboun
             server,
             port,
             password: get_str("password").unwrap_or_default(),
-            transport: transport.unwrap_or(Transport::Tcp),
+            transport: transport?,
             tls,
         })),
         "ss" | "shadowsocks" => Some(Outbound::Shadowsocks(SsOut {
@@ -353,7 +353,7 @@ fn parse_clash_transport(map: &serde_yaml::Mapping) -> Option<crate::parser::Tra
             .unwrap_or_default()
     };
     match network.as_str() {
-        "ws" => Some(Transport::Ws {
+        "ws" | "websocket" => Some(Transport::Ws {
             path: path("ws-opts"),
             headers: headers("ws-opts"),
         }),
@@ -378,7 +378,28 @@ fn parse_clash_transport(map: &serde_yaml::Mapping) -> Option<crate::parser::Tra
                 ping_timeout: None,
             })
         }
-        _ => Some(Transport::Tcp),
+        "xhttp" | "splithttp" | "httpupgrade" => {
+            let key = match network.as_str() {
+                "httpupgrade" => "httpupgrade-opts",
+                "splithttp" if map.contains_key("splithttp-opts") => "splithttp-opts",
+                _ => "xhttp-opts",
+            };
+            let opts = map.get(key).and_then(Value::as_mapping);
+            let option = |name: &str| opts?.get(name)?.as_str().map(str::to_owned);
+            let host = option("host").map(|h| vec![h]).unwrap_or_else(|| host(key));
+            let path = path(key);
+            if network == "httpupgrade" {
+                Some(Transport::HttpUpgrade { host, path })
+            } else {
+                Some(Transport::Xhttp {
+                    host,
+                    path,
+                    mode: option("mode"),
+                })
+            }
+        }
+        "tcp" | "raw" | "" => Some(Transport::Tcp),
+        _ => None,
     }
 }
 
@@ -463,12 +484,13 @@ pub fn sanitize_bundle_config(value: &mut Value) {
                 let is_tun = obj.get("type").and_then(|t| t.as_str()) == Some("tun");
                 let is_proxy_inbound = obj
                     .get("type")
+                    .or_else(|| obj.get("protocol"))
                     .and_then(|t| t.as_str())
                     .is_some_and(|t| t == "mixed" || t == "socks" || t == "http" || t == "tproxy");
                 if !is_tun {
                     if let Some(listen) = obj.get_mut("listen") {
                         if let Some(s) = listen.as_str() {
-                            if s == "0.0.0.0" || s == "::" || s.is_empty() {
+                            if matches!(s, "0.0.0.0" | "::" | "[::]" | "") {
                                 *listen = Value::String("127.0.0.1".into());
                             }
                         }
@@ -678,23 +700,8 @@ fn split_link_lines(text: &str) -> AppResult<Vec<String>> {
         return Ok(direct);
     }
 
-    let cleaned: String = text
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect();
-    let padded = || {
-        let mut value = cleaned.clone();
-        while value.len() % 4 != 0 {
-            value.push('=');
-        }
-        value
-    };
-    let decoded = URL_SAFE_NO_PAD
-        .decode(&cleaned)
-        .or_else(|_| URL_SAFE_NO_PAD.decode(padded()))
-        .or_else(|_| STANDARD.decode(&cleaned))
-        .or_else(|_| STANDARD.decode(padded()))
-        .map_err(|_| AppError::Subscription("subscription link payload is invalid".into()))?;
+    let decoded = parser::b64_try(text)
+        .ok_or_else(|| AppError::Subscription("subscription link payload is invalid".into()))?;
     let decoded = std::str::from_utf8(&decoded).map_err(|_| {
         AppError::Subscription("decoded subscription link payload is not UTF-8".into())
     })?;
@@ -717,6 +724,71 @@ mod tests {
 
     const LINK: &str =
         "vless://11111111-1111-4111-8111-111111111111@example.com:443?security=tls#Demo";
+
+    #[test]
+    fn compat_httpupgrade_and_splithttp_yaml_options_survive_import() {
+        let yaml = r#"proxies:
+  - {name: a, type: trojan, password: fixture, server: host.invalid, port: 443, network: httpupgrade, httpupgrade-opts: {host: cdn.invalid, path: /a}}
+  - {name: b, type: vless, uuid: test, server: test.invalid, port: 443, network: splithttp, splithttp-opts: {host: [cdn.invalid], path: /b, mode: packet-up}}
+"#;
+        let ClassifiedPayload::LinkList(items) = classify_payload(yaml.as_bytes(), None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(items.outbounds.len(), 2);
+        assert_eq!(
+            items.outbounds[0].to_singbox_json()["transport"],
+            json!({"type":"httpupgrade","host":"cdn.invalid","path":"/a"})
+        );
+        assert_eq!(
+            items.outbounds[1].to_singbox_json()["transport"],
+            json!({"type":"xhttp","host":"cdn.invalid","path":"/b","mode":"packet-up"})
+        );
+    }
+
+    #[test]
+    fn compat_yaml_preserves_xhttp_and_skips_unsupported_transports() {
+        let yaml = r#"proxies:
+  - {name: good, type: vless, uuid: test, server: test.invalid, port: "443", network: xhttp, tls: true, xhttp-opts: {host: cdn.invalid, path: /a, mode: packet-up}}
+  - {name: bad, type: vless, uuid: test, server: test.invalid, port: 443, network: unknown}
+"#;
+        let ClassifiedPayload::LinkList(items) = classify_payload(yaml.as_bytes(), None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(items.outbounds.len(), 1);
+        assert_eq!(
+            items.outbounds[0].to_singbox_json()["transport"],
+            json!({"type":"xhttp","host":"cdn.invalid","path":"/a","mode":"packet-up"})
+        );
+    }
+
+    #[test]
+    fn compat_yaml_requires_tls_for_trojan_and_reality_and_keeps_tls_fingerprint() {
+        let yaml = r#"proxies:
+  - {name: tls, type: trojan, password: fixture, server: test.invalid, port: 443}
+  - {name: reality, type: vless, uuid: test, server: test.invalid, port: 443, fingerprint: certificate, client-fingerprint: firefox, reality-opts: {public-key: fixture}}
+"#;
+        let ClassifiedPayload::LinkList(items) = classify_payload(yaml.as_bytes(), None).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(items.outbounds[0].to_singbox_json()["tls"]["enabled"], true);
+        assert_eq!(
+            items.outbounds[1].to_singbox_json()["tls"]["utls"]["fingerprint"],
+            "firefox"
+        );
+    }
+
+    #[test]
+    fn compat_sanitizes_missing_xray_listener_and_preserves_tun() {
+        let mut config = json!({"inbounds":[{"protocol":"http","port":1080},{"protocol":"socks","listen":"::","port":1081},{"type":"tun"}]});
+        super::sanitize_bundle_config(&mut config);
+        for i in [0, 1] {
+            assert_eq!(config["inbounds"][i]["listen"], "127.0.0.1");
+        }
+        assert!(config["inbounds"][2].get("listen").is_none());
+    }
 
     #[test]
     fn classifies_plain_links() {

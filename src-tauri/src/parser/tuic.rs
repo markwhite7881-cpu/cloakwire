@@ -5,21 +5,10 @@
 //!
 //! sing-box 1.9+ supports the v5 variant natively.
 
-use url::Url;
-
 use super::{pct_decode, Outbound, ParseError, TlsCfg, TuicCc, TuicOut, TuicUdp};
 
 pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
-    let swapped = raw.replacen("tuic://", "http://", 1);
-    let url = Url::parse(&swapped).map_err(|e| ParseError::Url(e.to_string()))?;
-
-    let host = url
-        .host_str()
-        .ok_or(ParseError::Missing("host".to_string()))?
-        .to_string();
-    let port = url
-        .port()
-        .ok_or_else(|| ParseError::Port("missing".into()))?;
+    let (url, host, port) = super::share_endpoint(raw)?;
     let uuid = {
         let u = url.username();
         if u.is_empty() {

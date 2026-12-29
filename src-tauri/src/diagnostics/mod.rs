@@ -1,5 +1,6 @@
 pub mod coordinator;
 pub mod sources;
+pub(crate) mod tcp;
 #[cfg(test)]
 mod tests;
 pub mod types;

@@ -34,6 +34,10 @@ class ProbeConfigTest {
   assertEquals("firefox",outbound.getJSONObject("streamSettings").getJSONObject("realitySettings").getString("fingerprint"))
   assertEquals("cw-probe-dialer",outbound.getJSONObject("streamSettings").getJSONObject("sockopt").getString("dialerProxy"))
   assertEquals(2,result.getJSONArray("outbounds").length())
+  val dialer=result.getJSONArray("outbounds").getJSONObject(1).getJSONObject("settings")
+  assertEquals("127.0.0.1",dialer.getString("address"))
+  assertEquals(12346,dialer.getInt("port"))
+  assertEquals("dial-password",dialer.getString("pass"))
   cfg.put("dns",JSONObject("""{"servers":["8.8.8.8"]}"""))
   assertThrows(IllegalArgumentException::class.java){ProbeConfig.xray(cfg,"p",12345,"password",12346,"dial-password")}
  }

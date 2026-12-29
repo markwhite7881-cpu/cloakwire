@@ -51,6 +51,12 @@ pub fn prepare_xray_runtime_config<F>(
 where
     F: FnMut() -> AppResult<u16>,
 {
+    let mut provider = provider;
+    if let Some(outbounds) = provider.get_mut("outbounds").and_then(Value::as_array_mut) {
+        for outbound in outbounds {
+            crate::xray_config::upgrade_outbound(outbound)?;
+        }
+    }
     let inbound = inbound::ensure_managed_http_inbound(provider, &mut port_allocator)?;
     let routing = routing::merge_routing(inbound.value, routing)?;
     let (value, stats) =
@@ -91,6 +97,10 @@ mod tests {
 
         let prepared = prepare_xray_runtime_config(provider, &routing, || Ok(20809)).unwrap();
 
+        assert_eq!(
+            prepared.value["outbounds"][0]["settings"]["id"],
+            "secret-uuid"
+        );
         assert_eq!(
             original["outbounds"][0]["settings"]["vnext"][0]["users"][0]["id"],
             "secret-uuid"

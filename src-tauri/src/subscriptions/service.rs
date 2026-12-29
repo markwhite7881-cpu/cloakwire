@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use base64::Engine;
 use chrono::Utc;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -349,7 +348,16 @@ impl SubscriptionService {
         let url = parse_url(url)?;
         let payload = self
             .http
-            .fetch(&url, self.hwid.get_or_create()?, &self.version, "Windows")
+            .fetch(
+                &url,
+                self.hwid.get_or_create()?,
+                &self.version,
+                if cfg!(target_os = "macos") {
+                    "macOS"
+                } else {
+                    "Windows"
+                },
+            )
             .await?;
         match classify_payload(&payload.bytes, payload.content_type.as_deref())? {
             ClassifiedPayload::LinkList(result) => Ok(result),
@@ -368,7 +376,16 @@ impl SubscriptionService {
         let url = parse_url(&current.url)?;
         let payload = self
             .http
-            .fetch(&url, self.hwid.get_or_create()?, &self.version, "Windows")
+            .fetch(
+                &url,
+                self.hwid.get_or_create()?,
+                &self.version,
+                if cfg!(target_os = "macos") {
+                    "macOS"
+                } else {
+                    "Windows"
+                },
+            )
             .await?;
         let mut candidate = current.clone();
         let previous_profile_title = candidate.metadata.profile_title.clone();
@@ -425,29 +442,16 @@ fn apply_provider_title_fallback(
     else {
         return;
     };
-    let Some(resolved_title) = decode_provider_title(title) else {
-        return;
-    };
-
+    // Old snapshots may still contain an encoded title. Require a match
+    // with the previous metadata before replacing a non-generic name.
     if record.name.trim() == "Subscription"
-        || previous_profile_title
-            .map(str::trim)
-            .is_some_and(|previous| record.name == previous && previous == title)
+        || previous_profile_title.is_some_and(|previous| {
+            super::metadata::decode_provider_title(previous).as_deref() == Some(title)
+                && super::metadata::decode_provider_title(&record.name).as_deref() == Some(title)
+        })
     {
-        record.name = resolved_title;
+        record.name = title.to_owned();
     }
-}
-
-fn decode_provider_title(title: &str) -> Option<String> {
-    let Some(encoded) = title.strip_prefix("base64:") else {
-        return Some(title.to_owned());
-    };
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    String::from_utf8(bytes)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
 }
 
 fn apply_bundle(

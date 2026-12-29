@@ -3,6 +3,20 @@ use super::types::HealthIssue;
 use serde_json::json;
 
 #[test]
+fn modern_xray_probe_rejects_unbound_dns_and_migrates_legacy_settings() {
+    let mut config = json!({"outbounds":[{"tag":"one","protocol":"vless","settings":{"address":"server.test","port":443,"id":"fixture"}}]});
+    assert_eq!(
+        prepare_xray_probe(&config, "one", "fixture-if", 4321, "secret"),
+        Err(HealthIssue::UnsupportedProbe)
+    );
+    config["outbounds"][0]["settings"] =
+        json!({"vnext":[{"address":"192.0.2.1","port":443,"users":[{"id":"fixture"}]}]});
+    let probe = prepare_xray_probe(&config, "one", "fixture-if", 4321, "secret").unwrap();
+    assert_eq!(probe["outbounds"][0]["settings"]["address"], "192.0.2.1");
+    assert!(config["outbounds"][0]["settings"].get("vnext").is_some());
+}
+
+#[test]
 fn isolated_copy_preserves_dns_detours_and_original_while_removing_system_listeners() {
     let original = json!({
         "log":{"output":"active.log"},

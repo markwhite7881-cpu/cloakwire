@@ -155,6 +155,56 @@ async fn sends_exact_headers_and_parses_metadata() {
 }
 
 #[tokio::test]
+async fn compat_redirect_follows_cdn_without_forwarding_device_or_subscription_url() {
+    let (cdn, captured) =
+        spawn_server(http_response("text/plain", b"profile"), Duration::ZERO).await;
+    let (mut original, first) = spawn_server(format!("HTTP/1.1 302 Found\r\nLocation: {cdn}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes(), Duration::ZERO).await;
+    original.set_query(Some("key=private"));
+    let hwid = Uuid::new_v4();
+    let response = SubscriptionHttpClient::new()
+        .unwrap()
+        .fetch(&original, hwid, "1", "macOS")
+        .await
+        .unwrap();
+    assert_eq!(response.bytes, b"profile");
+    let start = first.await.unwrap();
+    let end = captured.await.unwrap();
+    for key in ["x-hwid", "x-device-os", "x-device-model", "referer"] {
+        assert_eq!(
+            end.header(key),
+            "",
+            "unexpected {key} on redirected request"
+        );
+    }
+    assert_eq!(start.header("x-hwid"), hwid.to_string());
+    assert_eq!(start.header("x-device-os"), "macOS");
+}
+
+#[tokio::test]
+async fn compat_relative_redirect_preserves_device_headers_only_on_same_origin() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("http://{}/start", listener.local_addr().unwrap())).unwrap();
+    let task = tokio::spawn(async move {
+        for reply in [b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /end\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".to_vec(),http_response("text/plain",b"profile")] {
+            let (mut socket,_) = listener.accept().await.unwrap();
+            let mut buf = vec![0;16384];
+            let n = socket.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            assert!(req.contains("x-hwid: 00000000-0000-0000-0000-000000000000"));
+            assert!(!req.contains("referer:"));
+            socket.write_all(&reply).await.unwrap();
+        }
+    });
+    let response = SubscriptionHttpClient::new()
+        .unwrap()
+        .fetch(&url, Uuid::nil(), "1", "Windows")
+        .await
+        .unwrap();
+    assert_eq!(response.bytes, b"profile");
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn rejects_non_local_http_before_sending() {
     let url = Url::parse("http://example.invalid/subscription").unwrap();
     let result = SubscriptionHttpClient::new()

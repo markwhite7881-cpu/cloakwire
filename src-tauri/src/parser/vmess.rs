@@ -1,10 +1,6 @@
 //! VMess share-link parser.
 //!
-//! Two formats circulate in the wild:
-//! 1. **Standard (v2rayN-style)**: `vmess://<base64(JSON)>`
-//! 2. **v2rayNG-style URI**: `vmess://<base64(whole URI without scheme)>`
-//!
-//! We handle both. The decoded JSON looks like:
+//! Standard v2rayN-style VMess link with a Base64-encoded JSON object.
 //! ```json
 //! {
 //!   "v": "2", "ps": "name", "add": "host", "port": "443",
@@ -23,7 +19,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::Deserialize;
 
-use super::{b64_try, Outbound, ParseError, TlsCfg, Transport, VmessCipher, VmessOut};
+use super::{b64_try, Outbound, ParseError, TlsCfg, VmessCipher, VmessOut};
 
 #[derive(Debug, Deserialize)]
 struct RawVmess {
@@ -41,6 +37,8 @@ struct RawVmess {
     scy: Option<String>,
     #[serde(default)]
     net: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
     /// Header type for HTTP transport ("none" or "http"). Reserved for
     /// future use; some panels emit it but the underlying sing-box
     /// transport doesn't need it once we split host/path.
@@ -80,8 +78,7 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
     })?;
     // Some clients embed the whole URI in base64, others embed a JSON.
     // Try the JSON variant first (it has '{' or 'v' as the first char).
-    let bytes =
-        b64_try(after).ok_or_else(|| ParseError::Base64(after.chars().take(40).collect()))?;
+    let bytes = b64_try(after).ok_or_else(|| ParseError::Base64("VMess link".into()))?;
     let decoded = String::from_utf8(bytes).map_err(|_| ParseError::Utf8)?;
     let decoded = decoded.trim();
 
@@ -89,8 +86,12 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
     // (e.g. `vmess://host:port?`...). We don't bother supporting that
     // legacy form — modern subscriptions use JSON.
 
-    let raw: RawVmess = serde_json::from_str(decoded)
-        .map_err(|e| ParseError::InvalidValue("vmess_json".to_string(), e.to_string()))?;
+    let raw: RawVmess = serde_json::from_str(decoded).map_err(|e| {
+        ParseError::InvalidValue(
+            "vmess_json".to_string(),
+            format!("invalid JSON at line {}, column {}", e.line(), e.column()),
+        )
+    })?;
     let port = json_to_port(&raw.port)?;
     let alter_id = raw
         .aid
@@ -103,41 +104,11 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
         .unwrap_or(0);
 
     let net = raw.net.as_deref().unwrap_or("tcp");
-    let transport = match net {
-        "tcp" => Transport::Tcp,
-        "ws" => {
-            let mut headers = Vec::new();
-            if let Some(h) = &raw.host {
-                headers.push(("Host".to_string(), h.clone()));
-            }
-            Transport::Ws {
-                path: raw.path.clone(),
-                headers,
-            }
-        }
-        "http" | "h2" => {
-            let host = raw
-                .host
-                .as_deref()
-                .map(|h| h.split(',').map(str::trim).map(String::from).collect())
-                .unwrap_or_default();
-            Transport::Http {
-                host,
-                path: raw.path.clone(),
-            }
-        }
-        "grpc" => Transport::Grpc {
-            service_name: raw.path.clone(),
-            idle_timeout: None,
-            ping_timeout: None,
-        },
-        other => {
-            return Err(ParseError::InvalidValue(
-                "net".to_string(),
-                format!("unknown transport '{other}'"),
-            ));
-        }
-    };
+    let params = [("host", raw.host), ("path", raw.path), ("mode", raw.mode)]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|s| (key.to_owned(), s)))
+        .collect();
+    let transport = super::vless::parse_transport(net, &params)?;
 
     let tls_enabled = matches!(raw.tls.as_deref(), Some("tls" | "reality"));
     let alpn: Vec<String> = raw

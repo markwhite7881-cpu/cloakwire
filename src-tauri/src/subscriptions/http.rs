@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use reqwest::header::{ACCEPT, CONTENT_TYPE, USER_AGENT};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, LOCATION, USER_AGENT};
 use reqwest::{redirect, Client, StatusCode};
 use url::{Host, Url};
 use uuid::Uuid;
@@ -27,6 +27,7 @@ pub struct FetchedPayload {
 #[derive(Debug, Clone)]
 pub struct SubscriptionHttpClient {
     client: Client,
+    timeout: Duration,
 }
 
 impl SubscriptionHttpClient {
@@ -40,21 +41,16 @@ impl SubscriptionHttpClient {
     }
 
     fn build(timeout: Duration) -> AppResult<Self> {
-        let client = Client::builder()
+        let builder = Client::builder()
             .timeout(timeout)
-            .redirect(redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= MAX_REDIRECTS {
-                    return attempt.error("redirect limit exceeded");
-                }
-                if redirect_is_allowed(attempt.previous().last(), attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirect blocked")
-                }
-            }))
+            .referer(false)
+            .redirect(redirect::Policy::none());
+        #[cfg(target_os = "android")]
+        let builder = builder.dns_resolver(std::sync::Arc::new(super::resolver::SystemResolver));
+        let client = builder
             .build()
             .map_err(|_| AppError::Subscription("subscription HTTP client setup failed".into()))?;
-        Ok(Self { client })
+        Ok(Self { client, timeout })
     }
 
     pub async fn fetch(
@@ -64,25 +60,62 @@ impl SubscriptionHttpClient {
         app_version: &str,
         platform: &str,
     ) -> AppResult<FetchedPayload> {
+        let _ = app_version;
         validate_initial_url(url)?;
-        // Subscription panels commonly gate response formats by client UA.
-        // A product-specific UA frequently receives a dummy "App not supported"
-        // profile, while this de-facto Clash UA receives the real YAML/link body.
-        // Keep app_version/platform in the API for device headers and a future
-        // per-subscription override.
-        let user_agent = "v2rayN/6.40";
-        let _ = (app_version, platform);
-        let response = self
-            .client
-            .get(url.clone())
-            .header(USER_AGENT, user_agent)
-            .header(ACCEPT, "application/json, text/plain")
-            .header("X-HWID", hwid.to_string())
-            .header("X-Device-OS", "Windows")
-            .header("X-Device-Model", "Cloakwire Desktop")
-            .send()
+        // One budget for all hops and the streamed payload, even on a redirect loop.
+        tokio::time::timeout(self.timeout, self.fetch_inner(url, hwid, platform))
             .await
-            .map_err(map_request_error)?;
+            .map_err(|_| AppError::Subscription("subscription request timed out".into()))?
+    }
+
+    async fn fetch_inner(
+        &self,
+        url: &Url,
+        hwid: Uuid,
+        platform: &str,
+    ) -> AppResult<FetchedPayload> {
+        let mut current = url.clone();
+        let mut redirects = 0;
+        let mut identify = true;
+        let response = loop {
+            // Keep the existing panel-compatible UA. Device identifiers are private
+            // to the original provider, including when it delegates to a CDN.
+            let mut request = self
+                .client
+                .get(current.clone())
+                .header(USER_AGENT, "v2rayN/6.40")
+                .header(ACCEPT, "application/json, text/plain");
+            if identify {
+                request = request
+                    .header("X-HWID", hwid.to_string())
+                    .header("X-Device-OS", platform)
+                    .header(
+                        "X-Device-Model",
+                        if platform == "Android" {
+                            "Cloakwire"
+                        } else {
+                            "Cloakwire Desktop"
+                        },
+                    );
+            }
+            let response = request.send().await.map_err(map_request_error)?;
+            if !matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                break response;
+            }
+            let blocked = || AppError::UnsafeRedirect("subscription redirect was blocked".into());
+            let next = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|location| location.to_str().ok())
+                .and_then(|location| current.join(location).ok())
+                .ok_or_else(blocked)?;
+            if redirects >= MAX_REDIRECTS || !redirect_is_allowed(Some(&current), &next) {
+                return Err(blocked());
+            }
+            identify &= current.origin() == next.origin();
+            current = next;
+            redirects += 1;
+        };
 
         let status = response.status();
         validate_status(status)?;
@@ -137,7 +170,11 @@ fn validate_initial_url(url: &Url) -> AppResult<()> {
 }
 
 fn redirect_is_allowed(previous: Option<&Url>, next: &Url) -> bool {
-    if !matches!(next.scheme(), "http" | "https") {
+    if !next.username().is_empty()
+        || next.password().is_some()
+        || previous.is_some_and(|url| !is_local_url(url) && is_local_url(next))
+        || !matches!(next.scheme(), "http" | "https")
+    {
         return false;
     }
     if next.scheme() == "http" && !is_local_url(next) {

@@ -404,23 +404,21 @@ pub fn prepare_xray_probe(
         .iter()
         .filter(|o| keep.contains(o["tag"].as_str().unwrap_or("")))
     {
-        for key in ["vnext", "servers"] {
-            if let Some(servers) = item["settings"][key].as_array() {
-                for server in servers {
-                    let host = server["address"]
-                        .as_str()
-                        .ok_or(HealthIssue::UnsupportedProbe)?;
-                    // Xray AsIs may ignore dns.hosts and use the OS resolver.
-                    if host.parse::<std::net::IpAddr>().is_err() {
-                        return unsupported();
-                    }
-                }
-            }
-        }
         if has_key(&item["streamSettings"], "downloadSettings") {
             return unsupported();
         }
         let mut item = item.clone();
+        crate::xray_config::upgrade_outbound(&mut item)
+            .map_err(|_| HealthIssue::UnsupportedProbe)?;
+        // Xray AsIs may ignore dns.hosts and use an unbound OS resolver.
+        if item["protocol"] != "freedom"
+            && item["settings"]["address"]
+                .as_str()
+                .and_then(|host| host.parse::<std::net::IpAddr>().ok())
+                .is_none()
+        {
+            return unsupported();
+        }
         let root = item.as_object_mut().ok_or(HealthIssue::UnsupportedProbe)?;
         let stream = root
             .entry("streamSettings")

@@ -522,21 +522,8 @@ pub async fn ping_endpoint(
     port: u16,
     timeout_ms: Option<u32>,
 ) -> AppResult<Option<u32>> {
-    use std::time::{Duration, Instant};
-    let timeout = Duration::from_millis(timeout_ms.unwrap_or(2000) as u64);
-    let start = Instant::now();
-    let res = tokio::time::timeout(
-        timeout,
-        tokio::net::TcpStream::connect((host.as_str(), port)),
-    )
-    .await;
-    match res {
-        Ok(Ok(_stream)) => Ok(Some(start.elapsed().as_millis() as u32)),
-        // Both timeout and connect-error mean "unreachable" — we
-        // return Ok(None) so the UI can show "—" instead of a hard
-        // error. The probe loop already filters these.
-        Ok(Err(_)) | Err(_) => Ok(None),
-    }
+    let budget = std::time::Duration::from_millis(timeout_ms.unwrap_or(2000) as u64);
+    Ok(crate::diagnostics::tcp::latency(&host, port, budget).await)
 }
 
 /// Batch IP → ISO country-code lookup, using the free

@@ -6,21 +6,10 @@
 //! Modern panels also use this scheme for Trojan with Reality, where
 //! `security=reality` and `pbk`/`sid` are present.
 
-use url::Url;
-
-use super::{pct_decode, Outbound, ParseError, RealityCfg, TlsCfg, Transport, TrojanOut};
+use super::{pct_decode, Outbound, ParseError, RealityCfg, TlsCfg, TrojanOut};
 
 pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
-    let swapped = raw.replacen("trojan://", "http://", 1);
-    let url = Url::parse(&swapped).map_err(|e| ParseError::Url(e.to_string()))?;
-
-    let host = url
-        .host_str()
-        .ok_or(ParseError::Missing("host".to_string()))?
-        .to_string();
-    let port = url
-        .port()
-        .ok_or_else(|| ParseError::Port("missing".into()))?;
+    let (url, host, port) = super::share_endpoint(raw)?;
     let password = {
         let u = url.username();
         if u.is_empty() {
@@ -37,29 +26,7 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
     let type_p = params.get("type").map(String::as_str).unwrap_or("tcp");
     let security = params.get("security").map(String::as_str).unwrap_or("tls");
 
-    let transport = match type_p {
-        "tcp" | "" => Transport::Tcp,
-        "ws" => {
-            let path = params.get("path").cloned();
-            let host = params.get("host").cloned().unwrap_or_default();
-            let mut headers = Vec::new();
-            if !host.is_empty() {
-                headers.push(("Host".to_string(), host));
-            }
-            Transport::Ws { path, headers }
-        }
-        "grpc" => Transport::Grpc {
-            service_name: params.get("serviceName").cloned(),
-            idle_timeout: None,
-            ping_timeout: None,
-        },
-        other => {
-            return Err(ParseError::InvalidValue(
-                "type".to_string(),
-                format!("unknown transport '{other}'"),
-            ));
-        }
-    };
+    let transport = super::vless::parse_transport(type_p, &params)?;
 
     let sni = params.get("sni").or_else(|| params.get("peer")).cloned();
     let alpn: Vec<String> = params
@@ -77,10 +44,7 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
             .get("pbk")
             .cloned()
             .ok_or(ParseError::Missing("pbk (Reality public key)".to_string()))?;
-        let sid = params
-            .get("sid")
-            .cloned()
-            .ok_or(ParseError::Missing("sid (Reality short id)".to_string()))?;
+        let sid = params.get("sid").cloned().unwrap_or_default();
         Some(RealityCfg {
             public_key: pbk,
             short_id: sid,

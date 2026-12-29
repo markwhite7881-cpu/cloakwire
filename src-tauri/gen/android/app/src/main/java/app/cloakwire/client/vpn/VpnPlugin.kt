@@ -413,9 +413,7 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
    * response carries the body, content type, the REAL HTTP status and
    * the provider metadata headers back for classification.
    *
-   * Mirrors the desktop SubscriptionHttpClient contract: fixed
-   * ClashforWindows UA, X-HWID/X-Device-OS/X-Device-Model headers,
-   * HTTPS-only except loopback, 10 MiB body cap, 20 s total timeout.
+   * Keep the Android panel-compatible UA but send device headers only to the provider.
    */
   @Command
   fun subscriptionFetchUrl(invoke: Invoke) {
@@ -427,30 +425,13 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
           return@thread
         }
         val url = java.net.URI(args.url).toURL()
-        if (url.protocol.equals("http", true) &&
-          !isLoopback(url.host)
-        ) {
+        if (!SubscriptionTransport.allowed(url)) {
           invoke.reject("provider requires https")
           return@thread
         }
 
-        val connection = url.openConnection() as java.net.HttpURLConnection
+        val connection = SubscriptionTransport.open(url, desktopStyleUserAgent(), args.hwid, args.deviceOs.ifBlank { "Android" })
         try {
-          connection.connectTimeout = 10_000
-          connection.readTimeout = 20_000
-          connection.instanceFollowRedirects = true
-          // Our own app identity, byte-identical to the desktop client
-          // that panels already trust. Remnawave panels (hat.onl)
-          // whitelist the "Cloakwire/<version> (Windows)" pattern —
-          // the "(Windows)" suffix is part of the registered pattern,
-          // so it stays even from Android (verified 2026-08-22:
-          // "(Android)" gets an empty skeleton, "(Windows)" the full
-          // config). anivka accepts this UA as well.
-          connection.setRequestProperty("User-Agent", desktopStyleUserAgent())
-          connection.setRequestProperty("X-HWID", args.hwid)
-          connection.setRequestProperty("X-Device-OS", args.deviceOs.ifBlank { "Android" })
-          connection.setRequestProperty("X-Device-Model", "Cloakwire")
-
           val status = connection.responseCode
           if (status !in 200..299) {
             invoke.reject(httpStatusMessage(status))
@@ -483,22 +464,13 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /**
-   * "Cloakwire/<version> (Windows)" — matches the desktop client's
-   * UA exactly; see the note at the call site for why the platform
-   * suffix is fixed.
-   */
+  /** Existing panel compatibility identifier, independent of the actual device OS. */
   private fun desktopStyleUserAgent(): String {
     val version = runCatching {
       val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
       info.versionName ?: "1.3.1"
     }.getOrDefault("1.3.1")
     return "Cloakwire/$version (Windows)"
-  }
-
-  private fun isLoopback(host: String): Boolean {
-    val address = runCatching { java.net.InetAddress.getByName(host) }.getOrNull()
-    return address?.isLoopbackAddress == true
   }
 
   /** Read up to [limit] + 1 bytes; null means the body exceeded it. */
@@ -526,6 +498,7 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun fetchErrorMessage(e: Exception): String = when (e) {
+    is java.net.ProtocolException -> "subscription redirect was blocked"
     is java.net.UnknownHostException -> "provider host not found"
     is java.net.SocketTimeoutException -> "provider timed out"
     is java.io.IOException -> "subscription fetch failed (network)"
@@ -537,6 +510,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
     private val METADATA_HEADERS = listOf(
       "profile-title",
       "subscription-userinfo",
+      "x-amz-meta-subscription-userinfo",
+      "support-url",
       "profile-update-interval",
       "profile-web-page-url",
     )

@@ -11,8 +11,7 @@ if ($workflow -match 'find .* -print -quit') {
 $required = @(
     'while IFS= read -r path; do apps+=("$path"); done < <(find "$app_dir" -maxdepth 1 -type d -name ''*.app'')',
     '[ "${#apps[@]}" -eq 1 ] ||',
-    'version=1.14.4-lx.35',
-    'shasum -a 256 -c -',
+    'python3 scripts/prepare_core.py --engine sing-box --target',
     'python3 scripts/prepare-xray-sidecar.py'
 )
 foreach ($needle in $required) {

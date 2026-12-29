@@ -25,8 +25,10 @@ fn main() {
     // of being embedded as a raw string in build.rs.
     let mut attrs = tauri_build::Attributes::new().plugin("vpn", tauri_build::InlinedPlugin::new());
     println!("cargo:rerun-if-changed=permissions");
+    // build.rs runs on the host. An Android target built on Windows must
+    // never receive Windows manifest linker flags, even in a test shell.
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let manifest_path = std::path::Path::new("app.manifest");
         if !manifest_path.exists() {
             panic!(

@@ -432,6 +432,81 @@ mod generated_core_baseline_tests {
     use super::*;
     #[tokio::test]
     #[ignore = "requires bundled desktop cores; check only, no network mutation"]
+    async fn modern_xray_and_singbox_accept_generated_and_legacy_profiles() {
+        use serde_json::json;
+        let suffix = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("windows", "x86_64") => "x86_64-pc-windows-msvc.exe",
+            ("macos", "aarch64") => "aarch64-apple-darwin",
+            ("macos", "x86_64") => "x86_64-apple-darwin",
+            _ => panic!("unsupported test platform"),
+        };
+        let binaries = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
+        let xray = binaries.join(format!("xray-{suffix}"));
+        let singbox = binaries.join(format!("sing-box-{suffix}"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fixture.json");
+        let id = "11111111-2222-4333-8444-555555555555";
+        let links = [crate::parser::parse_link(&format!(
+            "vless://{id}@[2001:db8::42]:80?type=xhttp&mode=packet-up&path=%2Ftest&host=cdn.invalid&security=tls#test"
+        )).unwrap(),crate::parser::parse_link(&format!(
+            "vless://{id}@192.0.2.5:443?type=httpupgrade&path=%2Ftest&host=cdn.invalid&security=tls#upgrade"
+        )).unwrap()];
+        let settings = crate::config::GeneratorSettings {
+            routing: crate::config::RoutingOptions {
+                rules: vec![
+                    json!({"id":"fixture","enabled":true,"matchers":{"process_name":["fixture.exe"]},"action":{"kind":"route","outbound":"proxy"}}),
+                ],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let config = crate::config::Config::build(&links, &settings);
+        assert!(config["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["process_name"] == json!(["fixture.exe"])));
+        std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        crate::engine::singbox::validate_config(&singbox, &path)
+            .await
+            .unwrap();
+
+        let legacy = json!({"outbounds":[
+            {"tag":"proxy","protocol":"vless","streamSettings":{"security":"tls","tlsSettings":{"serverName":"fixture.invalid"}},"settings":{"vnext":[{"address":"192.0.2.1","port":443,"users":[{"id":id,"encryption":"none"}]}]}},
+            {"tag":"vm","protocol":"vmess","settings":{"vnext":[{"address":"192.0.2.2","port":443,"users":[{"id":id,"security":"auto"}]}]}},
+            {"tag":"tr","protocol":"trojan","streamSettings":{"security":"tls","tlsSettings":{"serverName":"fixture.invalid"}},"settings":{"servers":[{"address":"192.0.2.3","port":443,"password":"fixture"}]}},
+            {"tag":"ss","protocol":"shadowsocks","settings":{"servers":[{"address":"192.0.2.4","port":443,"method":"aes-128-gcm","password":"fixture"}]}},
+            {"tag":"so","protocol":"socks","settings":{"servers":[{"address":"127.0.0.1","port":1081,"users":[{"user":"cw","pass":"fixture"}]}]}},
+            {"tag":"ht","protocol":"http","settings":{"servers":[{"address":"127.0.0.1","port":1082}]}}
+        ]});
+        let mut port = 24000;
+        let desktop =
+            crate::xray::prepare_xray_runtime_config(legacy.clone(), &Default::default(), || {
+                port += 1;
+                Ok(port)
+            })
+            .unwrap();
+        for (case, config) in [
+            ("desktop", desktop.value),
+            (
+                "android",
+                crate::xray_config::normalize_bundle(legacy).unwrap(),
+            ),
+            ("session", crate::xray_config::link_config(&links).unwrap()),
+            (
+                "latency",
+                crate::xray_config::test_config(&links).unwrap().config,
+            ),
+        ] {
+            std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+            crate::engine::xray::validate_config(&xray, &path, &[])
+                .await
+                .expect(case);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires bundled desktop cores; check only, no network mutation"]
     async fn generated_vless_profile_passes_bundled_singbox_check() {
         use crate::config::{Config, GeneratorSettings, TunnelMode};
         let target = match (std::env::consts::OS, std::env::consts::ARCH) {

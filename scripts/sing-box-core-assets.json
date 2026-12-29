@@ -1,0 +1,33 @@
+{
+  "version": "v1.14.12-lx.63",
+  "targets": {
+    "x86_64-pc-windows-msvc": {
+      "archiveUrl": "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.12-lx.63/sing-box-1.14.12-lx.63-windows-amd64.zip",
+      "archiveMember": "sing-box-1.14.12-lx.63-windows-amd64/sing-box.exe",
+      "archiveSha256": "e579d6297c5e8c038f582885dc0af640f86e0bb824f8ee8ff5a0346c14a7f964",
+      "executableSha256": "abf7a9f45490844415010e7baddeb1dc58457db7656b33aadaf2adbad6225d27",
+      "executableSize": 71283200
+    },
+    "x86_64-apple-darwin": {
+      "archiveUrl": "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.12-lx.63/sing-box-1.14.12-lx.63-darwin-amd64.tar.gz",
+      "archiveMember": "sing-box-1.14.12-lx.63-darwin-amd64/sing-box",
+      "archiveSha256": "27368a65e6033e7234f7d936c5b0ae256f741b6e9452364fc6a4320cbd0c16ea",
+      "executableSha256": "352c97d92c68933ed48bff0d183a835e9fb6b743e1b0a54356cdf02384be23c5",
+      "executableSize": 79818080
+    },
+    "aarch64-apple-darwin": {
+      "archiveUrl": "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.12-lx.63/sing-box-1.14.12-lx.63-darwin-arm64.tar.gz",
+      "archiveMember": "sing-box-1.14.12-lx.63-darwin-arm64/sing-box",
+      "archiveSha256": "7d02e9aa1b030c8942c7076657eaa83c41564a029bf1a3d8ee6fc654756d1859",
+      "executableSha256": "61fe2f9b022b8ea80bbc905b3abc40d3890ee16f5ea7b9e67c5a66c15e7b6288",
+      "executableSize": 74625730
+    },
+    "aarch64-linux-android": {
+      "archiveUrl": "https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.12-lx.63/libbox-1.14.12-lx.63.aar",
+      "archiveMember": null,
+      "archiveSha256": "640f9176144c7348985db8ca8ce2cb661ec04393d7b296c58c3860d0ffe74edd",
+      "executableSha256": "640f9176144c7348985db8ca8ce2cb661ec04393d7b296c58c3860d0ffe74edd",
+      "executableSize": 127898469
+    }
+  }
+}

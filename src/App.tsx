@@ -586,15 +586,15 @@ export default function App() {
       setBinary({
         path: "C:\\Users\\Алексей\\.minimax-agent\\projects\\singbox-client\\src-tauri\\binaries\\sing-box-x86_64-pc-windows-msvc.exe",
         exists: true,
-        size_bytes: 70_691_840,
+        size_bytes: 71_283_200,
       });
       setVersion({
-        version: "1.14.4-lx.35",
-        environment: "go1.26.10 windows/amd64",
-        revision: "f1bac271853eaf13398ce1030c948aebc3aed2e1",
-        raw: "sing-box version 1.14.4-lx.35\nEnvironment: go1.26.10 windows/amd64",
+        version: "1.14.12-lx.63",
+        environment: "go1.27.5 windows/amd64",
+        revision: "0a321a9b18405b0b74a839d1eb7b447919f6f9ef",
+        raw: "sing-box version 1.14.12-lx.63\nEnvironment: go1.27.5 windows/amd64",
       });
-      setXrayVersion("26.11.9");
+      setXrayVersion("26.12.22");
       setStatus({
         status: "stopped",
         pid: null,

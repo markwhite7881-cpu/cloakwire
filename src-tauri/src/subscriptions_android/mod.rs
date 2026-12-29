@@ -1,11 +1,16 @@
 //! Subscription service. See [service::SubscriptionService] for the
 //! public surface and [model] for the data shapes.
 
+// Both clients consume the same provider formats, header policy and limits.
+#[path = "../subscriptions/classify.rs"]
 pub mod classify;
+#[path = "../subscriptions/http.rs"]
 pub mod http;
 pub mod hwid;
+#[path = "../subscriptions/metadata.rs"]
 pub mod metadata;
 pub mod model;
+mod resolver;
 pub mod service;
 pub mod store;
 

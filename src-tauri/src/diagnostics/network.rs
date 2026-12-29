@@ -3,6 +3,7 @@ use super::types::HealthIssue;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{net::Ipv4Addr, time::Duration};
+#[cfg(target_os = "macos")]
 use tokio::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +42,14 @@ fn usable_ip(value: &str) -> bool {
         !ip.is_loopback() && !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast()
     })
 }
+#[cfg(any(test, target_os = "macos"))]
 pub(crate) fn select_physical(value: &serde_json::Value) -> Result<PhysicalNetwork, HealthIssue> {
-    let mut routes: Vec<Route> =
+    let routes: Vec<Route> =
         serde_json::from_value(value.clone()).map_err(|_| HealthIssue::NetworkUnavailable)?;
+    select_routes(routes)
+}
+
+fn select_routes(mut routes: Vec<Route>) -> Result<PhysicalNetwork, HealthIssue> {
     routes.retain(|r| {
         r.physical
             && r.up
@@ -80,14 +86,13 @@ pub(crate) fn select_physical(value: &serde_json::Value) -> Result<PhysicalNetwo
     })
 }
 
+#[cfg(target_os = "macos")]
 async fn output(program: &str, args: &[&str]) -> Result<String, HealthIssue> {
     let mut command = Command::new(program);
     command
         .args(args)
         .kill_on_drop(true)
         .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
     let result = tokio::time::timeout(Duration::from_secs(3), command.output())
         .await
         .map_err(|_| HealthIssue::NetworkUnavailable)?
@@ -100,31 +105,19 @@ async fn output(program: &str, args: &[&str]) -> Result<String, HealthIssue> {
         .map_err(|_| HealthIssue::NetworkUnavailable)
 }
 #[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
 pub async fn discover() -> Result<PhysicalNetwork, HealthIssue> {
-    const SCRIPT: &str = r#"$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$adapters=@(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')
-$rows=@(foreach($route in @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0')) {
- $adapter=$adapters | Where-Object ifIndex -eq $route.ifIndex | Select-Object -First 1
- if($null -eq $adapter){continue}
- $link=Get-NetIPInterface -InterfaceIndex $route.ifIndex -AddressFamily IPv4 | Select-Object -First 1
- $addresses=@(Get-NetIPAddress -InterfaceIndex $route.ifIndex -AddressFamily IPv4 | Where-Object AddressState -eq 'Preferred' | ForEach-Object IPAddress)
- [pscustomobject]@{interface=$adapter.Name;index=$route.ifIndex;gateway=$route.NextHop;addresses=$addresses;metric=([long]$route.RouteMetric+[long]$link.InterfaceMetric);physical=$true;up=$true}
-})
-ConvertTo-Json -InputObject $rows -Depth 5 -Compress"#;
-    let text = output(
-        "powershell.exe",
-        &[
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            SCRIPT,
-        ],
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::task::spawn_blocking(windows::snapshot),
     )
-    .await?;
-    let value = serde_json::from_str(&text).map_err(|_| HealthIssue::NetworkUnavailable)?;
-    select_physical(&value)
+    .await
+    .map_err(|_| HealthIssue::NetworkUnavailable)?
+    .map_err(|_| HealthIssue::NetworkUnavailable)?
 }
+
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn mac_default_routes(hardware: &str, routes: &str) -> Vec<(String, String)> {
     let devices: std::collections::HashSet<&str> = hardware

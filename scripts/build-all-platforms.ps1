@@ -88,6 +88,7 @@ foreach ($name in @('sing-box-x86_64-pc-windows-msvc.exe','xray-x86_64-pc-window
     $inputs += Get-ReleaseFileRecord $inputFile
     Copy-Item -LiteralPath $inputFile -Destination (Join-Path $source "src-tauri/binaries/$name")
 }
+Invoke-ReleaseCommand $node @('scripts/release-inputs.mjs','src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe','src-tauri/binaries/xray-x86_64-pc-windows-msvc.exe') $source (Join-Path $logs 'windows-cores.log')
 Invoke-ReleaseCommand npm.cmd @('ci') $source (Join-Path $logs 'npm-ci.log')
 Invoke-ReleaseCommand npm.cmd @('test','--','--reporter=dot') $source (Join-Path $logs 'frontend-tests.log')
 Invoke-ReleaseCommand npm.cmd @('run','build') $source (Join-Path $logs 'frontend-build.log')
@@ -125,6 +126,7 @@ foreach ($name in @('libxray.so','libhev-socks5-tunnel.so')) {
     $inputs += Get-ReleaseFileRecord $file
     Copy-Item -LiteralPath $file -Destination $jni
 }
+Invoke-ReleaseCommand $node @('scripts/release-inputs.mjs',(Join-Path $android 'app/libs/libbox.aar'),(Join-Path $jni 'libxray.so')) $source (Join-Path $logs 'android-cores.log')
 $assets = Join-Path $android 'app/src/main/assets'
 $null=New-Item -ItemType Directory -Path $assets -Force
 foreach ($name in @('geoip.dat','geosite.dat')) {

@@ -4,7 +4,7 @@
 //!
 //! 1. **SIP002** (RFC-style URI):
 //!    `ss://userinfo@host:port#name` where `userinfo` is
-//!    `base64(method:password)`. Query params (`plugin`, `group`, etc.)
+//!    Base64URL or percent-encoded `method:password`. Query params (`plugin`, `group`, etc.)
 //!    are allowed.
 //!
 //! 2. **Legacy (v2rayN-style)**:
@@ -27,7 +27,12 @@ pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
 
     // Detect legacy form: the blob after the scheme looks like base64
     // with no `@` in it, and the @-form starts with a `userinfo@...`.
-    if after.contains('@') {
+    if after
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .contains('@')
+    {
         parse_sip002(after)
     } else {
         parse_legacy(after)
@@ -50,14 +55,19 @@ fn parse_sip002(after: &str) -> Result<Outbound, ParseError> {
         .rsplit_once('@')
         .ok_or(ParseError::Url("missing '@' in ss://".into()))?;
 
-    // In SIP002, userinfo is base64(method:password) (with some clients
-    // additionally percent-encoding the base64). Decode that first.
-    let userinfo_dec = percent_decode_userinfo(userinfo);
-    let userinfo_bytes = b64_try(&userinfo_dec)
-        .ok_or_else(|| ParseError::Base64(userinfo_dec.chars().take(40).collect()))?;
-    let userinfo_str = String::from_utf8(userinfo_bytes).map_err(|_| ParseError::Utf8)?;
-    let (method, password) = decode_userinfo(&userinfo_str)?;
-    let (host, port) = split_host_port(host_port)?;
+    // SIP002 also permits percent-encoded method:password (required for
+    // AEAD-2022). Decode the URI layer exactly once. A password recovered
+    // from Base64 may contain literal sequences such as "%2F".
+    let userinfo = percent_decode_userinfo(userinfo);
+    let credentials = if userinfo.contains(':') {
+        userinfo
+    } else {
+        let bytes =
+            b64_try(&userinfo).ok_or_else(|| ParseError::Base64("Shadowsocks user info".into()))?;
+        String::from_utf8(bytes).map_err(|_| ParseError::Utf8)?
+    };
+    let (method, password) = decode_userinfo(&credentials)?;
+    let (host, port) = split_host_port(host_port.strip_suffix('/').unwrap_or(host_port))?;
 
     let mut plugin = None;
     let mut plugin_opts = None;
@@ -104,7 +114,7 @@ fn parse_legacy(after: &str) -> Result<Outbound, ParseError> {
     let decoded = STANDARD
         .decode(payload)
         .or_else(|_| b64_try(payload).ok_or(()))
-        .map_err(|_| ParseError::Base64(payload.chars().take(40).collect()))?;
+        .map_err(|_| ParseError::Base64("Shadowsocks link".into()))?;
     let decoded = String::from_utf8(decoded).map_err(|_| ParseError::Utf8)?;
     // "method:password@host:port"
     let (userinfo, host_port) = decoded
@@ -130,16 +140,15 @@ fn parse_legacy(after: &str) -> Result<Outbound, ParseError> {
 }
 
 fn decode_userinfo(s: &str) -> Result<(String, String), ParseError> {
-    // Some clients percent-encode the userinfo. We always try percent-decode
-    // first; if the result still has a ':' we take it; else we treat the
-    // original as `method:password` and split on the FIRST ':'.
-    let dec = percent_decode_userinfo(s);
-    let candidate = if dec.contains(':') {
-        dec
+    // Retain support for old Base64 payloads with an escaped separator.
+    let unescaped;
+    let credentials = if s.contains(':') {
+        s
     } else {
-        s.to_string()
+        unescaped = percent_decode_userinfo(s);
+        &unescaped
     };
-    let (method, password) = candidate.split_once(':').ok_or(ParseError::InvalidValue(
+    let (method, password) = credentials.split_once(':').ok_or(ParseError::InvalidValue(
         "userinfo".to_string(),
         "expected method:password".into(),
     ))?;

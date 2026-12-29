@@ -50,22 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=1.14.4-lx.35
-          arch='${{ matrix.goarch }}'
-          target='${{ matrix.target }}'
-          case "$arch" in
-            arm64) sha=a4d6f4827015acb3a4e7bb3408066b895bdccc47000d0603e3ea8d19da5768a5 ;;
-            amd64) sha=83d1f9ccb10016d7497083391283c66ca558e226111382440dd6f7e2e0c3dfae ;;
-            *) exit 2 ;;
-          esac
-          asset="sing-box-$version-darwin-$arch"
-          stage="$(mktemp -d)"
-          trap 'rm -rf "$stage"' EXIT
-          curl --retry 3 --fail --silent --show-error --location "https://github.com/Leadaxe/sing-box-lx/releases/download/v$version/$asset.tar.gz" -o "$stage/core.tar.gz"
-          printf '%s  %s\n' "$sha" "$stage/core.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$stage/core.tar.gz" -C "$stage" "$asset/sing-box"
-          mkdir -p src-tauri/binaries
-          install -m 755 "$stage/$asset/sing-box" "src-tauri/binaries/sing-box-$target"
+          python3 scripts/prepare_core.py --engine sing-box --target '${{ matrix.target }}'
 
       - name: Prepare pinned Xray sidecar
         run: |

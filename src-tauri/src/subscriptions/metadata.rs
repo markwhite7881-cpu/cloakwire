@@ -10,10 +10,7 @@ const MIN_UPDATE_MINUTES: u32 = 15;
 const MAX_UPDATE_MINUTES: u32 = 30 * 24 * 60;
 
 pub fn parse_metadata(headers: &HeaderMap) -> AppResult<ProviderMetadata> {
-    let profile_title = header_text(headers, "profile-title")
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
+    let profile_title = header_text(headers, "profile-title").and_then(decode_provider_title);
     // Provider convention: Profile-Update-Interval is expressed in hours and may be decimal.
     let update_interval_minutes =
         header_text(headers, "profile-update-interval").and_then(parse_update_interval_minutes);
@@ -22,7 +19,9 @@ pub fn parse_metadata(headers: &HeaderMap) -> AppResult<ProviderMetadata> {
         .map(|minutes| minutes / 60);
     let profile_web_page_url = header_text(headers, "profile-web-page-url").and_then(parse_web_url);
     let support_url = header_text(headers, "support-url").and_then(parse_web_url);
-    let userinfo = header_text(headers, "subscription-userinfo").and_then(parse_userinfo);
+    let userinfo = header_text(headers, "subscription-userinfo")
+        .or_else(|| header_text(headers, "x-amz-meta-subscription-userinfo"))
+        .and_then(parse_userinfo);
 
     Ok(ProviderMetadata {
         profile_title,
@@ -40,6 +39,22 @@ pub fn parse_metadata(headers: &HeaderMap) -> AppResult<ProviderMetadata> {
 
 fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
+}
+
+pub(super) fn decode_provider_title(value: &str) -> Option<String> {
+    let title = value.trim();
+    let plain = match title.split_once(':') {
+        Some((prefix, data)) if prefix.eq_ignore_ascii_case("base64") => {
+            String::from_utf8(crate::parser::b64_try(data)?).ok()?
+        }
+        _ if title.contains('%') => crate::parser::pct_decode(title),
+        _ => title.to_owned(),
+    };
+    let clean = plain.trim();
+    if clean.is_empty() || clean.chars().any(char::is_control) {
+        return None;
+    }
+    Some(clean.chars().take(160).collect())
 }
 
 fn parse_update_interval_minutes(value: &str) -> Option<u32> {
@@ -77,12 +92,20 @@ fn parse_userinfo(value: &str) -> Option<SubscriptionUserinfo> {
         match key.trim().to_ascii_lowercase().as_str() {
             "upload" => userinfo.upload = raw_value.trim().parse().ok(),
             "download" => userinfo.download = raw_value.trim().parse().ok(),
-            "total" => userinfo.total = raw_value.trim().parse().ok(),
+            "total" => userinfo.total = raw_value.trim().parse().ok().filter(|n| *n > 0),
             "expire" => {
                 userinfo.expire = raw_value
                     .trim()
                     .parse::<i64>()
                     .ok()
+                    .filter(|stamp| *stamp > 0)
+                    .map(|stamp| {
+                        if stamp >= 100_000_000_000 {
+                            stamp / 1000
+                        } else {
+                            stamp
+                        }
+                    })
                     .and_then(DateTime::<Utc>::from_timestamp_secs)
             }
             _ => {}
@@ -106,6 +129,42 @@ mod tests {
             );
         }
         headers
+    }
+
+    #[test]
+    fn compat_parses_provider_title_cdn_quota_and_unset_expiry() {
+        let info = parse_metadata(&headers(&[
+            ("Profile-Title", "Base64: 8J-YgA"),
+            (
+                "X-Amz-Meta-Subscription-Userinfo",
+                "upload=20; total=0; expire=0",
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(info.profile_title.as_deref(), Some("😀"));
+        assert_eq!(info.upload_bytes, Some(20));
+        assert!(info.expires_at.is_none());
+        assert!(info.total_bytes.is_none());
+        let bad = parse_metadata(&headers(&[("Profile-Title", "base64:%%%")])).unwrap();
+        assert_eq!(bad.profile_title, None);
+        let first = parse_metadata(&headers(&[
+            ("Subscription-Userinfo", "upload=10;expire=0"),
+            ("X-Amz-Meta-Subscription-Userinfo", "upload=20"),
+        ]))
+        .unwrap();
+        assert_eq!(first.upload_bytes, Some(10));
+        assert!(first.expires_at.is_none());
+    }
+
+    #[test]
+    fn compat_expiry_accepts_milliseconds_and_title_is_utf8() {
+        let info = parse_metadata(&headers(&[
+            ("Subscription-Userinfo", "expire=2000000000000"),
+            ("Profile-Title", "%D0%A2%D0%B5%D1%81%D1%82"),
+        ]))
+        .unwrap();
+        assert_eq!(info.expires_at.unwrap().timestamp(), 2_000_000_000);
+        assert_eq!(info.profile_title.as_deref(), Some("Тест"));
     }
 
     #[test]

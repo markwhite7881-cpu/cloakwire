@@ -1787,44 +1787,6 @@ mod tests {
     }
 
     #[test]
-    fn process_name_rule_passes_singbox_check() {
-        // Same scenario as above, but write the generated config
-        // to a temp file and run the bundled `sing-box check` on
-        // it. This is the ultimate oracle: sing-box itself
-        // validates the shape, and `process_name` is a TUN-only
-        // matcher that requires the wintun/wireguard-go backend.
-        //
-        // Disabled by default — the fixture's outbounds include a
-        // Reality vless which needs a real X25519 public key, and
-        // `sing-box check` validates the curve point at config
-        // parse time. Re-enable locally with `cargo test
-        // -- --ignored process_name_rule_passes_singbox_check`
-        // once the fixture is upgraded with a real key.
-        //
-        // The shape check above (process_name_rule_emits_singbox_native_shape)
-        // already proves the round-trip works; this is a stronger
-        // check that requires a working sing-box binary AND a valid
-        // X25519 fixture key, hence #[ignore] for CI.
-        let _binary = if let Ok(p) = std::env::var("SINGBOX_BIN") {
-            std::path::PathBuf::from(p)
-        } else {
-            let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("src-tauri"));
-            let host = match std::env::consts::OS {
-                "windows" => "sing-box-x86_64-pc-windows-msvc.exe".to_string(),
-                _ => format!("sing-box-{}-apple-darwin", std::env::consts::ARCH),
-            };
-            manifest_dir.join("binaries").join(host)
-        };
-        // Test body kept for reference; the fixture Reality key
-        // isn't a valid X25519 point. The shape test above is the
-        // authoritative check; this one can be re-enabled once
-        // the fixture is upgraded.
-        // See git history for the full sing-box check invocation.
-    }
-
-    #[test]
     fn http_clients_always_emitted_for_future_proofing() {
         // sing-box 1.14 deprecates the implicit default HTTP client
         // (gone in 1.16). We always emit our own `rule-set-fetcher`

@@ -72,21 +72,22 @@ fn transport_json(t: &Transport) -> Option<Value> {
             }
             Some(Value::Object(o))
         }
-        Transport::Xhttp { host, path, mode } => {
+        Transport::Xhttp { host, path, .. } | Transport::HttpUpgrade { host, path } => {
             let mut o = Map::new();
-            o.insert("type".into(), Value::String("xhttp".into()));
-            // sing-box-lx (and sing-box 1.14+) expect `host` as a
-            // single string, not an array like the legacy `http`
-            // transport. Use the first entry, fall back to the
-            // outbound's server_name-equivalent if empty.
-            if let Some(first) = host.first() {
-                o.insert("host".into(), Value::String(first.clone()));
+            let kind = if let Transport::Xhttp { mode, .. } = t {
+                if let Some(m) = mode.as_ref().filter(|m| !m.is_empty()) {
+                    o.insert("mode".into(), json!(m));
+                }
+                "xhttp"
+            } else {
+                "httpupgrade"
+            };
+            o.insert("type".into(), json!(kind));
+            if let Some(first) = host.first().filter(|s| !s.is_empty()) {
+                o.insert("host".into(), json!(first));
             }
             if let Some(p) = path {
-                o.insert("path".into(), Value::String(p.clone()));
-            }
-            if let Some(m) = mode {
-                o.insert("mode".into(), Value::String(m.clone()));
+                o.insert("path".into(), json!(p));
             }
             Some(Value::Object(o))
         }
@@ -169,6 +170,9 @@ fn vless_to_json(v: &super::VlessOut) -> Value {
     o.insert("server".into(), Value::String(v.server.clone()));
     o.insert("server_port".into(), json!(v.port));
     o.insert("uuid".into(), Value::String(v.uuid.clone()));
+    if let Some(encryption) = &v.encryption {
+        o.insert("encryption".into(), json!(encryption));
+    }
     if let Some(flow) = &v.flow {
         o.insert("flow".into(), Value::String(flow.clone()));
     }

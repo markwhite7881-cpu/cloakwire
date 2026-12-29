@@ -3,7 +3,7 @@
 //! This module deliberately keeps endpoint extraction and probing inside Rust.
 //! Only the two presentation fields below cross the Tauri boundary.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -38,20 +38,7 @@ pub async fn resolve_profile_metadata(
         });
     };
 
-    let started = Instant::now();
-    let connected = tokio::time::timeout(
-        PROBE_TIMEOUT,
-        tokio::net::TcpStream::connect((host.as_str(), port)),
-    )
-    .await
-    .is_ok_and(|result| result.is_ok());
-    if !connected {
-        return Ok(HomeProfileMetadata {
-            country_code,
-            latency_ms: None,
-        });
-    }
-    let latency_ms = Some(started.elapsed().as_millis().min(u32::MAX as u128) as u32);
+    let latency_ms = crate::diagnostics::tcp::latency(&host, port, PROBE_TIMEOUT).await;
 
     Ok(HomeProfileMetadata {
         country_code,
@@ -97,22 +84,7 @@ fn extract_from_outbound(value: &Value) -> Option<(String, u16)> {
             .and_then(Value::as_array)
             .and_then(|nested| nested.iter().find_map(extract_from_outbound));
     }
-    let settings = value.get("settings")?;
-    let servers = settings
-        .get("vnext")
-        .or_else(|| settings.get("servers"))
-        .and_then(Value::as_array)?;
-    let first = servers.first()?;
-    let host = first
-        .get("address")
-        .or_else(|| first.get("server"))
-        .and_then(Value::as_str)?
-        .trim();
-    let port = first.get("port").and_then(Value::as_u64)?;
-    if host.is_empty() || host.len() > 253 || port == 0 || port > u16::MAX as u64 {
-        return None;
-    }
-    Some((host.to_owned(), port as u16))
+    crate::xray_config::endpoint(value.get("settings")?)
 }
 
 fn infer_country_code(label: &str) -> Option<String> {
@@ -282,6 +254,15 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&metadata).unwrap(),
             r#"{"country_code":"DE","latency_ms":47}"#
+        );
+    }
+
+    #[test]
+    fn modern_xray_flat_endpoint_supports_latency() {
+        let config = serde_json::json!({"outbounds":[{"protocol":"vless","settings":{"address":"2001:db8::2","port":443}}]});
+        assert_eq!(
+            super::extract_endpoint(&config),
+            Some(("2001:db8::2".into(), 443))
         );
     }
 

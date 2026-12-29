@@ -19,7 +19,6 @@
 
 use std::sync::Arc;
 
-use base64::Engine;
 use chrono::Utc;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -636,29 +635,16 @@ fn apply_provider_title_fallback(
     else {
         return;
     };
-    let Some(resolved_title) = decode_provider_title(title) else {
-        return;
-    };
-
+    // Old snapshots may still contain an encoded title. Require a match
+    // with the previous metadata before replacing a non-generic name.
     if record.name.trim() == "Subscription"
-        || previous_profile_title
-            .map(str::trim)
-            .is_some_and(|previous| record.name == previous && previous == title)
+        || previous_profile_title.is_some_and(|previous| {
+            super::metadata::decode_provider_title(previous).as_deref() == Some(title)
+                && super::metadata::decode_provider_title(&record.name).as_deref() == Some(title)
+        })
     {
-        record.name = resolved_title;
+        record.name = title.to_owned();
     }
-}
-
-fn decode_provider_title(title: &str) -> Option<String> {
-    let Some(encoded) = title.strip_prefix("base64:") else {
-        return Some(title.to_owned());
-    };
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    String::from_utf8(bytes)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
 }
 
 fn apply_bundle(

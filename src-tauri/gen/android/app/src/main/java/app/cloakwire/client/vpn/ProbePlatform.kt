@@ -53,7 +53,7 @@ internal object ProbePlatform {
           }
           "readWIFIState"->null
           "clearDNSCache","closeDefaultInterfaceMonitor","closeNeighborMonitor","sendNotification","cancelNotification","registerMyInterface"->null
-          "includeAllNetworks","underNetworkExtension","usePlatformBridge","usePlatformShell"->false
+          "includeAllNetworks","underAppStore","underNetworkExtension","usePlatformBridge","usePlatformShell"->false
           "tailscaleHostname"->""
           else->throw UnsupportedOperationException("unsupported_probe_platform")
         }

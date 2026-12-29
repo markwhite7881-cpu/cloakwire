@@ -7,34 +7,10 @@
 //! scheme aliases. We treat all three as v2 since v1 has a different
 //! wire format that sing-box doesn't speak anyway.
 
-use url::Url;
-
 use super::{pct_decode, Hy2Obfs, Hy2Out, Outbound, ParseError, TlsCfg};
 
 pub fn parse(raw: &str) -> Result<Outbound, ParseError> {
-    // Strip whichever scheme variant is present.
-    let scheme = if let Some(rest) = raw.strip_prefix("hy2://") {
-        ("hy2", rest)
-    } else if let Some(rest) = raw.strip_prefix("hysteria2://") {
-        ("hysteria2", rest)
-    } else if let Some(rest) = raw.strip_prefix("hysteria://") {
-        ("hysteria", rest)
-    } else {
-        return Err(ParseError::InvalidValue(
-            "scheme".to_string(),
-            "expected hy2://, hysteria2:// or hysteria://".into(),
-        ));
-    };
-    let swapped = format!("http://{}", scheme.1);
-    let url = Url::parse(&swapped).map_err(|e| ParseError::Url(e.to_string()))?;
-
-    let host = url
-        .host_str()
-        .ok_or(ParseError::Missing("host".to_string()))?
-        .to_string();
-    let port = url
-        .port()
-        .ok_or_else(|| ParseError::Port("missing".into()))?;
+    let (url, host, port) = super::share_endpoint(raw)?;
     let password = {
         let u = url.username();
         if u.is_empty() {

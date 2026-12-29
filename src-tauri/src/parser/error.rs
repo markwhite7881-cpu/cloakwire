@@ -11,8 +11,8 @@ pub enum ParseError {
     #[error("input is empty")]
     Empty,
 
-    #[error("unknown or missing scheme in '{0}…'")]
-    UnknownScheme(String),
+    #[error("unknown or missing scheme in share link")]
+    UnknownScheme,
 
     #[error("unsupported scheme: {0}")]
     UnsupportedScheme(String),
@@ -20,7 +20,7 @@ pub enum ParseError {
     #[error("invalid URL: {0}")]
     Url(String),
 
-    #[error("invalid base64 payload: {0}…")]
+    #[error("invalid base64 payload in {0}")]
     Base64(String),
 
     #[error("invalid UTF-8 in decoded payload")]

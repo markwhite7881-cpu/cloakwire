@@ -395,6 +395,8 @@ class CloakwirePlatform(private val service: CloakwireVpnService) : PlatformInte
 
   override fun registerMyInterface(name: String?) {}
 
+  // The APK is distributed directly via GitHub Releases.
+  override fun underAppStore(): Boolean = false
   override fun underNetworkExtension(): Boolean = false
 
 

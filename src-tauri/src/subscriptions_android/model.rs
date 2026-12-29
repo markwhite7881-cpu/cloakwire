@@ -156,7 +156,9 @@ fn extract_child_endpoint(config: &Value) -> Option<ChildEndpoint> {
         "loopback",
     ];
     for outbound in outbounds {
-        let protocol = outbound.get("protocol")?.as_str()?;
+        let Some(protocol) = outbound.get("protocol").and_then(Value::as_str) else {
+            continue;
+        };
         if SKIP.contains(&protocol) {
             continue;
         }
@@ -164,36 +166,8 @@ fn extract_child_endpoint(config: &Value) -> Option<ChildEndpoint> {
         if tag == "protected" {
             continue;
         }
-        let settings = outbound.get("settings")?;
-        if let Some(vnext) = settings.get("vnext").and_then(Value::as_array) {
-            if let Some(first) = vnext.first() {
-                if let (Some(address), Some(port)) = (
-                    first.get("address").and_then(Value::as_str),
-                    first.get("port").and_then(Value::as_u64),
-                ) {
-                    if !address.is_empty() && port > 0 && port <= u16::MAX as u64 {
-                        return Some(ChildEndpoint {
-                            host: address.to_string(),
-                            port: port as u16,
-                        });
-                    }
-                }
-            }
-        }
-        if let Some(servers) = settings.get("servers").and_then(Value::as_array) {
-            if let Some(first) = servers.first() {
-                if let (Some(address), Some(port)) = (
-                    first.get("address").and_then(Value::as_str),
-                    first.get("port").and_then(Value::as_u64),
-                ) {
-                    if !address.is_empty() && port > 0 && port <= u16::MAX as u64 {
-                        return Some(ChildEndpoint {
-                            host: address.to_string(),
-                            port: port as u16,
-                        });
-                    }
-                }
-            }
+        if let Some((host, port)) = crate::xray_config::endpoint(&outbound["settings"]) {
+            return Some(ChildEndpoint { host, port });
         }
     }
     None

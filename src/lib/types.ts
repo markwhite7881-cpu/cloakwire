@@ -246,6 +246,7 @@ export interface VlessOut {
   port: number;
   uuid: string;
   flow?: string;
+  encryption?: string;
   transport: Transport;
   tls: TlsCfg;
 }

@@ -52,7 +52,8 @@ jobs:
               if ((Get-FileHash $path).Hash -ne $Expected) { throw "Invalid SHA-256 for $Destination" }
             } finally { $archive.Dispose() }
           }
-          Install-VerifiedBinary 'https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.4-lx.35/sing-box-1.14.4-lx.35-windows-amd64.zip' 'sing-box.exe' 'sing-box-x86_64-pc-windows-msvc.exe' 'fa12e486badb80448a090c2c977b85b0af16076456cc2bf8312ffc3a2f49168d'
+          python scripts/prepare_core.py --engine sing-box --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Install-VerifiedBinary 'https://www.wintun.net/builds/wintun-0.14.1.zip' 'wintun/bin/amd64/wintun.dll' 'wintun.dll' 'e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce'
 
       - name: Test frontend and native library
