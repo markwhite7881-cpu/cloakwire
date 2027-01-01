@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2027-01-01
+
+### English
+
+- Android only. Fixed connection failures with some sing-box subscriptions and improved DNS and REALITY compatibility.
+- Server lists now distinguish TCP connection time from a verified HTTPS response through the VPN.
+
+### Русский
+
+- Только Android. Исправили подключение к части подписок sing-box и улучшили совместимость с DNS и REALITY.
+- Теперь в списке серверов видно, что измерено — подключение по TCP или ответ по HTTPS через VPN.
+
+### 简体中文
+
+- 仅限 Android。修复部分 sing-box 订阅无法连接的问题，改善 DNS 和 REALITY 兼容性。
+- 服务器列表现在区分 TCP 连接耗时和通过 VPN 验证的 HTTPS 响应时间。
+
 ## [1.6.0] - 2026-12-29
 
 ### English

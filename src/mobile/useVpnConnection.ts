@@ -22,6 +22,9 @@ const inTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export interface VpnConnection {
+  startupSample?: VpnStatus["startup_sample"];
+  startupIssue?: VpnStatus["startup_issue"];
+  dismissStartupIssue?: () => void;
   source?:ProfileSource|null;
   runId?:string|null;
   profileCheck?:ProfileEvidence|null;
@@ -107,6 +110,7 @@ export function useVpnConnection(
   const [errorContext,setErrorContext]=useState<string|null>(null);
   const [errorSource,setErrorSource]=useState<ProfileSource|null>(null);
   const [dismissedCheck,setDismissedCheck]=useState<number|null>(null);
+  const [dismissedRun, setDismissedRun] = useState<string | null>(null);
   const statusRef=useRef(status);statusRef.current=status;
   const [profileName, setProfileName] = useState<string | null>(null);
   const reportError = useCallback((cause: unknown,source?:ProfileSource|null,context?:string) => {
@@ -298,6 +302,9 @@ export function useVpnConnection(
 
   return {
     state: status.state,
+    startupSample:status.state === "running" && status.run_id ? status.startup_sample : null,
+    startupIssue:status.state === "running" && status.run_id !== dismissedRun ? status.startup_issue : null,
+    dismissStartupIssue:() => setDismissedRun(status.run_id ?? null),
     message: status.message,
     since: status.since,
     engine: status.engine,

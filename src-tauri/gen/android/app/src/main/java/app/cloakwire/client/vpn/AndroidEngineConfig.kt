@@ -9,6 +9,14 @@ internal object AndroidEngineConfig {
   fun singBox(raw: String, appsJson: String, appsMode: String, ownPackage: String, logPath: String): String {
     val root = JSONObject(raw)
     root.getJSONArray("outbounds")
+    // The Android libbox build has no Clash API. The shared generator and
+    // provider profiles can both supply it. Normalize once for check and start.
+    root.optJSONObject("experimental")?.let { options ->
+      if (options.has("clash_api")) {
+        options.remove("clash_api")
+        if (options.length() == 0) root.remove("experimental")
+      }
+    }
     val inbounds = root.optJSONArray("inbounds") ?: JSONArray().also {
       root.put("inbounds", it)
     }

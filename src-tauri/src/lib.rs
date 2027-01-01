@@ -62,6 +62,8 @@ pub mod updates;
 mod windows_proxy;
 #[cfg(not(target_os = "android"))]
 pub mod xray;
+#[cfg(target_os = "android")]
+mod singbox_endpoint;
 pub mod xray_config;
 #[cfg(target_os = "android")]
 #[path = "xray/routing.rs"]

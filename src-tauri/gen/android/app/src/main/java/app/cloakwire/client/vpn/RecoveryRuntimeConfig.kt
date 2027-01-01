@@ -6,7 +6,7 @@ import java.util.UUID
 /** Runtime-only authenticated inbounds never match normal application traffic. */
 internal object RecoveryRuntimeConfig {
  data class Endpoint(val tag:String,val port:Int,val password:String)
- data class Wired(val config:String,val tag:String,val port:Int,val password:String,val outbound:String,val dynamic:Boolean=false,val endpoints:Map<String,Endpoint> = emptyMap())
+ data class Wired(val config:String,val tag:String,val port:Int,val password:String,val outbound:String,val dynamic:Boolean=false,val endpoints:Map<String,Endpoint> = emptyMap(),val choice:RealityChoice?=null)
  private fun entries(root:JSONObject):Map<String,JSONObject> {
   val array=root.getJSONArray("outbounds")
   val values=(0 until array.length()).map{array.getJSONObject(it)}

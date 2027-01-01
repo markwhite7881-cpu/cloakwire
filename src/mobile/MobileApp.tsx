@@ -1,3 +1,4 @@
+import { SessionLatency } from "./components/MobileLatency";
 import { useRecentServers } from "@/hooks/useRecentServers";
 import { useNavMotion } from "@/components/atlas/useNavMotion";
 import { usePageMotion } from "@/components/atlas/usePageMotion";
@@ -54,7 +55,7 @@ import { adjacentTabIndex, swipeDirection } from "./lib/mobileUi";
 import {
   shouldShowReconnectNotice,
 } from "./lib/reconnectState";
-import { buildGroupedServerProfiles } from "./lib/serverGrouping";
+import { buildGroupedServerProfiles, profilesForConnection } from "./lib/serverGrouping";
 
 type TouchStart = {
   x: number;
@@ -207,19 +208,10 @@ export default function MobileApp() {
   const [selectedIndex, setSelectedIndex, selectionMissing, isSelectionMissing] = useProfileSelection(profileKeys, 0);
   const geoip = useGeoIp(profiles);
 
-  // xray sends unmatched traffic to the FIRST outbound, so the list
-  // handed to the VPN must lead with the picked server — the UI
-  // order (manual first, then subscriptions) is not the connect
-  // order. "Auto" (-1) keeps the built order as-is.
-  const connectionProfiles = useMemo(() => {
-    if (selectedIndex < 0 || selectedIndex >= profiles.length) return profiles;
-    const picked = profiles[selectedIndex];
-    if (!picked || !isSupported(picked)) return profiles;
-    return [
-      picked,
-      ...profiles.filter((_, index) => index !== selectedIndex),
-    ];
-  }, [profiles, selectedIndex]);
+  const connectionProfiles = useMemo(
+    () => profilesForConnection(profiles, selectedIndex, settings.routing),
+    [profiles, selectedIndex, settings.routing],
+  );
 
   const connection = useVpnConnection(connectionProfiles, settings);
   const probeSource=(selectionNeedsChoice||selectionMissing)?null:activeBundle?readySources.find(source=>source.profile_ref.kind==="ready"&&source.profile_ref.subscription_id===activeBundle.subscriptionId&&source.profile_ref.child_key===activeBundle.childKey)??null:profileSources[selectedIndex]??null;
@@ -582,7 +574,7 @@ export default function MobileApp() {
         const index=target?findSourceIndex(profileSources,target):selectedIndex;
         if(target&&index<0)throw Error(t("profileEvidence.changed"));
         const picked=profiles[index];
-        const attemptProfiles=picked?[picked,...profiles.filter((_,i)=>i!==index)]:profiles;
+        const attemptProfiles=profilesForConnection(profiles,index,attemptSettings.routing);
         const effectiveSettings={...attemptSettings,default_outbound:picked&&isSupported(picked)?picked.tag:null};
         delegated=true;
         await vpn.connect(undefined,picked?profileLabel(picked):undefined,{source,profiles:attemptProfiles,settings:effectiveSettings,expectedRunId:ownerContext,preparationId,onAccepted});
@@ -632,6 +624,9 @@ export default function MobileApp() {
       {/* Content */}
       <SessionTraffic running={vpn.state === "running"} runId={vpn.runId}>
       <ServerCheckContext.Provider value={profileProbe.control}>
+      <SessionLatency.Provider value={vpn.source && vpn.startupSample ? {
+        source:vpn.source, scope:"active_session", kind:"access", outcome:"passed", ...vpn.startupSample,
+      } : null}>
       <ProfileHealthContext.Provider value={{sources:allSources,evidence:vpn.profileCheck??null,attempt:profileProbe.evidence,history:profileProbe.history}}>
       <main
         ref={contentRef}
@@ -783,6 +778,7 @@ export default function MobileApp() {
         </div>
       </main>
       </ProfileHealthContext.Provider>
+      </SessionLatency.Provider>
       </ServerCheckContext.Provider>
       </SessionTraffic>
 

@@ -1,4 +1,33 @@
-import type { Outbound, Subscription } from "../../lib/types";
+import type { Outbound, RoutingOptions, Subscription } from "../../lib/types";
+import { isSupported } from "../../lib/outbound";
+
+/**
+ * sing-box validates every outbound at startup, including unused urltest members.
+ * Pinning a link only needs that link and explicit route targets. Auto selection
+ * and any route to the auto group still need the full pool.
+ */
+export function profilesForConnection(
+  profiles: Outbound[],
+  selectedIndex: number,
+  routing: RoutingOptions,
+): Outbound[] {
+  const picked = profiles[selectedIndex];
+  if (!picked || !isSupported(picked)) return profiles;
+
+  const targets = new Set([routing.final_outbound]);
+  for (const rule of routing.rules ?? []) {
+    if (rule.enabled === false) continue;
+    if (rule.action?.kind === "route") targets.add(rule.action.outbound);
+    // The generator also accepts older rules with an already flattened action.
+    else if ("outbound" in rule && typeof rule.outbound === "string") targets.add(rule.outbound);
+  }
+  // These names resolve to generated outbounds even if a provider reuses the label.
+  for (const builtin of ["proxy", "direct", "block"]) targets.delete(builtin);
+  const auto = targets.has("auto");
+  return [picked, ...profiles.filter((profile, index) =>
+    index !== selectedIndex && (auto || (isSupported(profile) && targets.has(profile.tag))),
+  )];
+}
 
 export interface SubscriptionResultLike {
   outbounds: Outbound[];

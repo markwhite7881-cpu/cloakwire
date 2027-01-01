@@ -361,6 +361,37 @@ mod tests {
     }
 
     #[test]
+    fn vless_reality_edge_compatibility_is_runtime_only() {
+        let link = "vless://b2a3d6c8-1111-2222-3333-444455556666@node.test:443?type=tcp&security=reality&pbk=PUB&sid=abcd&fp=edge&sni=server.test&flow=xtls-rprx-vision#n";
+        let out = parse_link(link).unwrap();
+        let before = serde_json::to_value(&out).unwrap();
+        let json = out.to_singbox_json();
+        let initial = "edge";
+        assert_eq!(json["tls"]["utls"]["fingerprint"], initial);
+        assert_eq!(json["tls"]["utls"]["enabled"], true);
+        assert_eq!(json["tls"]["reality"]["public_key"], "PUB");
+        assert_eq!(json["tls"]["reality"]["short_id"], "abcd");
+        assert_eq!(json["tls"]["server_name"], "server.test");
+        assert!(json["tls"].get("insecure").is_none());
+        assert_eq!(before["tls"]["fingerprint"], "edge");
+        assert_eq!(serde_json::to_value(&out).unwrap(), before);
+    }
+
+    #[test]
+    fn vless_preserves_edge_for_tls_and_other_fingerprints_for_reality() {
+        for (security, fp) in [
+            ("tls", "edge"),
+            ("reality", "firefox"),
+            ("reality", "chrome"),
+        ] {
+            let link = format!("vless://b2a3d6c8-1111-2222-3333-444455556666@node.test:443?type=tcp&security={security}&pbk=PUB&sid=abcd&fp={fp}&sni=server.test#n");
+            let json = parse_link(&link).unwrap().to_singbox_json();
+            assert_eq!(json["tls"]["utls"]["fingerprint"], fp);
+            assert_eq!(json["tls"].get("reality").is_some(), security == "reality");
+        }
+    }
+
+    #[test]
     fn hy2_obfs_serialises() {
         let link = "hy2://pw@x.com:443?sni=x.com&obfs=salamander&obfs-password=op#n";
         let out = parse_link(link).expect("parse");

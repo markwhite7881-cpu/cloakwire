@@ -3,16 +3,13 @@ import { Button } from "@/components/Button";
 import { AtlasHeading } from "@/components/atlas/AtlasHeading";
 import {ProfileHealthBadge} from "@/components/ProfileHealthBadge";
 import { duplicateHints } from "@/lib/manualProfileHint";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { MotionList } from "@/components/atlas/MotionList";
 import { MotionDisclosure } from "@/components/atlas/MotionDisclosure";
-import { ChevronDown, Gauge, Link2, Loader2, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
+import { ChevronDown, Link2, Loader2, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { FlagIcon, flagLabel } from "@/components/FlagIcon";
-import { api } from "@/lib/api";
 import { flagForProfile } from "@/lib/flags";
 import { isSupported, profileEndpoint, profileLabel } from "@/lib/outbound";
-import { useServerLatency } from "@/hooks/useServerLatency";
-import { vpnTestLatency } from "@/lib/vpn";
 import { cn } from "@/lib/utils";
 import type { Outbound, Subscription } from "@/lib/types";
 import { loadExpandedSubscriptions, saveExpandedSubscriptions } from "@/lib/expandedSubscriptions";
@@ -22,13 +19,8 @@ import { AddSubscriptionSheet } from "../components/AddSubscriptionSheet";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { SectionCard, SectionHeader } from "../components/SectionCard";
-import { ServerLatency } from "@/components/ServerLatency";
+import { MobileLatency, useMobileLatency } from "../components/MobileLatency";
 import { useI18n } from "@/lib/i18n";
-
-const inTauri =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
-const PROBE_TIMEOUT_MS = 2_000;
 
 export function ServersScreen({
   profiles,
@@ -87,57 +79,8 @@ export function ServersScreen({
   onRemoveManual: (id: string) => void;
 }) {
   const { t } = useI18n();
-  // Auto-probe every 10 s (reused desktop hook); "Ping all" fires an
-  // extra manual pass and overlays its results on the hook's map.
-  const auto = useServerLatency(profiles);
-  const [manual, setManual] = useState<Map<string, number>>(new Map());
-  const [pinging, setPinging] = useState(false);
+  const measurements = useMobileLatency(profiles, subs);
   const [sheetOpen, setSheetOpen] = useState(false);
-
-  // Bundle children carry a dial endpoint (Rust extracts it from the
-  // provider config) — probe those with the same TCP ping the
-  // link-list rows use, on the same cadence.
-  const childEndpoints = useMemo(
-    () =>
-      subs
-        .filter((s) => s.kind === "xray_bundle" || s.kind === "singbox_bundle")
-        .flatMap((s) =>
-          s.children
-            .filter((c) => c.endpoint)
-            .map((c) => ({
-              key: `${s.id}:${c.key}`,
-              host: c.endpoint!.host,
-              port: c.endpoint!.port,
-            })),
-        ),
-    [subs],
-  );
-  const [childLatency, setChildLatency] = useState<Map<string, number>>(new Map());
-  useEffect(() => {
-    if (childEndpoints.length === 0 || !inTauri) return;
-    let cancelled = false;
-    const probe = async () => {
-      const results = await Promise.allSettled(
-        childEndpoints.map((c) =>
-          api.pingEndpoint(c.host, c.port, PROBE_TIMEOUT_MS),
-        ),
-      );
-      if (cancelled) return;
-      const next = new Map<string, number>();
-      results.forEach((r, i) => {
-        if (r.status === "fulfilled" && r.value != null) {
-          next.set(childEndpoints[i].key, r.value);
-        }
-      });
-      setChildLatency(next);
-    };
-    void probe();
-    const timer = window.setInterval(() => void probe(), 10_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [childEndpoints]);
 
   // Collapsible subscription blocks with persistent state across tab switches and restarts.
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(() =>
@@ -160,64 +103,6 @@ export function ServersScreen({
     key: string;
     label: string;
   } | null>(null);
-
-  const latencyByTag = useMemo(() => {
-    const merged = new Map(auto.byTag);
-    for (const [k, v] of manual) merged.set(k, v);
-    return merged;
-  }, [auto.byTag, manual]);
-
-  const pingAll = async () => {
-    const supported = profiles.filter(isSupported);
-    if (supported.length === 0 || pinging) return;
-    setPinging(true);
-    try {
-      // Real end-to-end test: one short-lived tester xray, one socks
-      // inbound per profile, generate_204 through each. Falls back to
-      // TCP-ping when the tester is unavailable (e.g. browser preview).
-      let next = new Map<string, number>();
-      try {
-        const spec = await api.generateXrayTestConfig(supported);
-        const results = await vpnTestLatency(spec.config, spec.entries);
-        for (const r of results) {
-          if (r.ms != null) next.set(r.tag, r.ms);
-        }
-      } catch {
-        const probes = await Promise.allSettled(
-          supported.map((p) =>
-            api
-              .pingEndpoint(p.server, p.port, PROBE_TIMEOUT_MS)
-              .then((d) => ({ tag: p.tag, ms: d }))
-              .catch(() => ({ tag: p.tag, ms: null as number | null })),
-          ),
-        );
-        for (const r of probes) {
-          if (r.status === "fulfilled" && r.value.ms != null) {
-            next.set(r.value.tag, r.value.ms);
-          }
-        }
-      }
-      // Bundle children share the same manual pass via their dial
-      // endpoints.
-      if (childEndpoints.length > 0) {
-        const childResults = await Promise.allSettled(
-          childEndpoints.map((c) =>
-            api.pingEndpoint(c.host, c.port, PROBE_TIMEOUT_MS),
-          ),
-        );
-        const childNext = new Map<string, number>();
-        childResults.forEach((r, i) => {
-          if (r.status === "fulfilled" && r.value != null) {
-            childNext.set(childEndpoints[i].key, r.value);
-          }
-        });
-        setChildLatency(childNext);
-      }
-      setManual(next);
-    } finally {
-      setPinging(false);
-    }
-  };
 
   // The grouped list adds endpoint suffixes to repeated tags. Compare original
   // names so both this list and the import dialog show the same record hint.
@@ -322,12 +207,7 @@ export function ServersScreen({
                                     : "sing-box config"}
                               </span>
                             </span>
-                            {child.endpoint ? (
-                              <LatencyBadge
-                                ms={childLatency.get(`${s.id}:${child.key}`)}
-                                dim={pinging && !childLatency.has(`${s.id}:${child.key}`)}
-                              />
-                            ) : null}
+                            <MobileLatency sample={measurements.child(s.id,child.key)} />
                           </button>
                           <ServerCheck profileRef={{kind:"ready",subscription_id:s.id,child_key:child.key}} />
                         </li>
@@ -375,10 +255,6 @@ export function ServersScreen({
                   {group.entries.map(({ profile: o, profileIndex: i, manualId,sourceIndex }) => {
                     const supported = isSupported(o);
                     const isSel = i === selectedIndex;
-                    const ms =
-                      supported && latencyByTag.has(o.tag)
-                        ? latencyByTag.get(o.tag)
-                        : undefined;
                     const { code } = flagForProfile({
                       tag: supported ? o.tag : undefined,
                       server: supported ? o.server : undefined,
@@ -420,7 +296,7 @@ export function ServersScreen({
                             </span>
                           <ProfileHealthBadge profileRef={manualId?{kind:"manual",id:manualId}:group.subscriptionId?{kind:"subscription",subscription_id:group.subscriptionId,link_key:"index-"+sourceIndex}:null}/>
                           </span>
-                          <LatencyBadge ms={ms} dim={pinging && ms == null} />
+                          <MobileLatency sample={measurements.profile(i)} />
                         </button>
                         {supported && <ServerCheck profileIndex={i} />}
                         {deletable && (
@@ -532,7 +408,4 @@ export function ServersScreen({
       />
     </div>
   );
-}
-function LatencyBadge({ ms, dim }: { ms: number | undefined; dim?: boolean }) {
-  return <span className={dim ? "opacity-60" : undefined}><ServerLatency ms={ms} /></span>;
 }

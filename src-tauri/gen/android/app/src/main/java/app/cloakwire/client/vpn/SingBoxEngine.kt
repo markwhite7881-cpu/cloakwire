@@ -98,6 +98,20 @@ class SingBoxEngine(
   internal fun witnessUnchanged(witness:GroupWitness):Boolean = !closing.get() && groupState.revision()==witness.revision
 
 
+  /** The alternate tag is unique per run. A late command cannot select it in another service. */
+  @Synchronized
+  internal fun selectVerified(choice: RealityChoice, owns: () -> Boolean): Boolean {
+    if (closing.get() || server?.ready() != true || !owns()) return false
+    val control = Libbox.newStandaloneCommandClient()
+    try {
+      if (control.getGroup(choice.tag).selected != choice.primary || !owns()) return false
+      control.selectOutbound(choice.tag, choice.alternate)
+      return control.getGroup(choice.tag).selected == choice.alternate
+    } finally {
+      runCatching { control.disconnect() }
+    }
+  }
+
   /** Start libbox with a complete sing-box configuration. */
   @Synchronized
   fun start(config: String,allowed:()->Boolean={true}) {

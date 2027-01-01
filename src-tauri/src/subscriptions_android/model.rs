@@ -137,7 +137,11 @@ impl ChildProfileRecord {
             key: self.key.clone(),
             name: self.name.clone(),
             engine: self.engine,
-            endpoint: extract_child_endpoint(&self.config),
+            endpoint: match self.engine {
+                EngineKind::Xray => extract_child_endpoint(&self.config),
+                EngineKind::Singbox => crate::singbox_endpoint::endpoint(&self.config)
+                    .map(|(host, port)| ChildEndpoint { host, port }),
+            },
         }
     }
 }

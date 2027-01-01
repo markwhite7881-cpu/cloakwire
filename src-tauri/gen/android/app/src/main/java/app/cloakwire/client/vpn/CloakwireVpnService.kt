@@ -161,6 +161,7 @@ class CloakwireVpnService : VpnService() {
 
   internal fun pauseRecoveryForStart(request:Long) {
     recovery.pausePreparation(request)
+    verifying = null
     cancelRecoveryResources()
   }
   internal fun resumeRecoveryAfterRejectedStart(request:Long) {
@@ -183,6 +184,7 @@ class CloakwireVpnService : VpnService() {
   /** Called before new user intent waits for preflight or the service lifecycle lock. */
   internal fun cancelRecoveryIntent() {
     recovery.cancel()
+    verifying = null
     cancelRecoveryResources()
   }
 
@@ -241,14 +243,94 @@ class CloakwireVpnService : VpnService() {
     changed()
   }
 
+  // One check after native acceptance. Never hold the lifecycle lock for HTTP calls.
+  @Volatile private var verifying: RecoverySnapshot? = null
+  private fun scheduleStartupCheck(snapshot: RecoverySnapshot) {
+    if (snapshot.runtime == null || !recovery.ownsAccepted(snapshot)) return
+    verifying = snapshot
+    thread(name = "vpn-startup-check", isDaemon = true) {
+      try {
+        verifyStartup(snapshot)
+      } catch (_: Exception) {
+        // Optional diagnostics must not take down a usable VPN or expose core text.
+      } finally {
+        mainHandler.post {
+          if (verifying === snapshot) verifying = null
+          scheduleRecovery()
+        }
+      }
+    }
+  }
+
+  private fun verifyStartup(snapshot: RecoverySnapshot) {
+    val manager = getSystemService(ConnectivityManager::class.java)
+    // Use the same physical-network identity as recovery. An ambiguous uplink
+    // cannot authorize switching, but an HTTPS check through the active core is safe.
+    fun physical() = ProbePlatform.choose(manager)?.let { ProbePlatform.stamp(manager, it) }
+    val initial = physical()
+    val deadline = SystemClock.elapsedRealtime() + ProbeState.DEADLINE_MS
+    fun owns() = active === this && verifying === snapshot && acceptedSnapshot === snapshot &&
+      sessionActive && !starting && !replacingRecoveryEngine && recovery.ownsAccepted(snapshot) &&
+      VpnEvents.currentRun() == snapshot.runId && VpnEvents.state == VpnEvents.STATE_RUNNING
+    if (!owns()) return
+    val path = captureActivePath(snapshot, ::owns) ?: return
+    val sing = path.sing
+    val xray = xrayEngine
+    val choice = snapshot.runtime?.choice?.takeIf { initial != null && it.tag == path.outbound }
+    fun current(): Boolean {
+      if (!owns() || SystemClock.elapsedRealtime() >= deadline || physical() != initial) return false
+      if (sing == null) return xray != null && xrayEngine === xray && xray.isActive
+      return singBoxEngine === sing && sing.isActive &&
+        (path.groups == null || sing.witnessUnchanged(path.groups))
+    }
+    if (sing == null && !ProbeHttp.challenge(path.endpoint.port)) return
+    val socket = java.util.concurrent.atomic.AtomicReference<Socket?>()
+    val timeout = Runnable { runCatching { socket.getAndSet(null)?.close() } }
+    mainHandler.postDelayed(timeout, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    var switched: RecoverySnapshot? = null
+    val result = try {
+      StartupVerification.timed(path.outbound, choice?.alternate, ::current, { tag, fallback ->
+        if (sing != null) OutboundCheck.singBox(tag, fallback)
+        else OutboundCheck.proxy(path.endpoint.port, path.endpoint.password, fallback) {
+          socket.set(it)
+          if (it != null && !current()) it.close()
+        }
+      }, {
+        if (choice == null || sing == null || !current()) false
+        else {
+          val confirmed = snapshot.confirmedReality(choice)
+          val selected = runCatching { sing.selectVerified(choice, ::current) }.getOrDefault(false)
+          if (selected && owns()) {
+            recovery.replaceAccepted(snapshot, confirmed) {
+              acceptedSnapshot = confirmed
+              switched = confirmed
+            }
+          } else false
+        }
+      })
+    } finally {
+      mainHandler.removeCallbacks(timeout)
+      runCatching { socket.getAndSet(null)?.close() }
+    }
+    // A verified switch replaces the accepted snapshot. The old group
+    // witness is no longer valid, so check ownership of its replacement.
+    val replacement = switched
+    val valid = if (replacement == null) current() else
+      active === this && verifying === snapshot && acceptedSnapshot === replacement &&
+        sessionActive && !starting && !replacingRecoveryEngine && recovery.ownsAccepted(replacement) &&
+        sing != null && singBoxEngine === sing && sing.isActive && physical() == initial &&
+        SystemClock.elapsedRealtime() < deadline
+    if (valid) VpnEvents.recordStartup(snapshot.runId, result)
+  }
+
   private fun scheduleRecovery() {
     mainHandler.removeCallbacks(recoveryTick)
-    if(active!==this || starting)return
+    if(active!==this || starting || (verifying != null && verifying === acceptedSnapshot))return
     recovery.delay(SystemClock.elapsedRealtime())?.let{mainHandler.postDelayed(recoveryTick,it)}
   }
 
   private fun runRecoveryStep() {
-    if(active!==this || starting)return
+    if(active!==this || starting || (verifying != null && verifying === acceptedSnapshot))return
     val work=recovery.next(SystemClock.elapsedRealtime())
     if(work==null) {
       if(recovery.status().phase=="exhausted" && VpnEvents.state!=VpnEvents.STATE_ERROR)failSession("recovery_exhausted")
@@ -258,7 +340,8 @@ class CloakwireVpnService : VpnService() {
       when(work.decision) {
         RecoveryDecision.ProbeActive -> {
           val result=probeActive(work)
-          recovery.completeActive(work,result.outcome,result.issue,SystemClock.elapsedRealtime(),result.effective)
+          val accepted = recovery.completeActive(work,result.outcome,result.issue,SystemClock.elapsedRealtime(),result.effective)
+          if (accepted && result.outcome == HealthOutcome.HEALTHY) VpnEvents.recordStartup(work.snapshot.runId, null)
         }
         RecoveryDecision.ProbeCandidate -> {
           val result=probeRecoveryCandidate(work)
@@ -274,6 +357,7 @@ class CloakwireVpnService : VpnService() {
           }
           if(current && success)mainHandler.post {
             if(acceptedSnapshot===work.snapshot && VpnEvents.currentRun()==work.snapshot.runId && sessionActive) {
+              VpnEvents.recordStartup(work.snapshot.runId, null)
               VpnEvents.update(VpnEvents.STATE_RUNNING)
             }
           }
@@ -553,19 +637,23 @@ class CloakwireVpnService : VpnService() {
             if (!checkedSnapshot) AndroidProfilePreflight.check(this, config, selectedEngine)
           },
           handoff = { config ->
+            val owner = if (checkedSnapshot) ProfileSource.parse(profileSource) else null
             val preparedRuntime=runCatching {
               val port=ServerSocket(0,1,InetAddress.getByName("127.0.0.1")).use{it.localPort}
               RecoveryRuntimeConfig.wire(config,selectedEngine,port,UUID.randomUUID().toString()){
                 ServerSocket(0,1,InetAddress.getByName("127.0.0.1")).use{it.localPort}
               }?.also {
                 AndroidProfilePreflight.check(this,it.config,selectedEngine)
+              }?.let { wired ->
+                if (selectedEngine != ENGINE_SINGBOX) wired else wired.withRealityChoice(owner?.ref) {
+                  AndroidProfilePreflight.check(this, it, selectedEngine)
+                }
               }
             }.getOrNull()
             mainHandler.post {
               if (request != preflightGeneration) return@post
               try {
                 if(!VpnEvents.matchesRun(expectedRun)){resumeRecoveryAfterRejectedStart(recoveryRequest);return@post}
-                val owner=if(checkedSnapshot) ProfileSource.parse(profileSource) else null
                 val accept={acceptStart(config, selectedApps, selectedMode, serverName, selectedEngine, killSwitch, blockIpv6Option,owner,preparedRuntime,recoveryRequest)}
                 if(startRequest!=null)AndroidProfilePreflight.starts.handoff(startRequest,accept) else accept()
               } catch (error: Exception) {
@@ -641,7 +729,7 @@ class CloakwireVpnService : VpnService() {
         try {
           if(!ownsStart(currentGen,startSnapshot))return@thread
           try {
-            runVpn(runtime?.config?:config,selectedApps,selectedAppsMode,selectedEngine,currentGen,startSnapshot)
+            runVpn(runtime?.choice?.runtime?:runtime?.config?:config,selectedApps,selectedAppsMode,selectedEngine,currentGen,startSnapshot)
           }catch(error:Exception) {
             if(runtime==null || !ownsStart(currentGen,startSnapshot))throw error
             teardownComponents()
@@ -662,7 +750,13 @@ class CloakwireVpnService : VpnService() {
           runCatching{teardownComponents()}
           stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
         }finally {
-          if(startGeneration==currentGen){starting=false;mainHandler.post{scheduleRecovery()}}
+          if (startGeneration == currentGen) {
+            starting = false
+            if (sessionActive && acceptedSnapshot === startSnapshot && VpnEvents.state == VpnEvents.STATE_RUNNING) {
+              scheduleStartupCheck(startSnapshot)
+            }
+            mainHandler.post { scheduleRecovery() }
+          }
         }
       }
     }
@@ -1042,6 +1136,7 @@ class CloakwireVpnService : VpnService() {
    */
   @Synchronized
   private fun teardownComponents() {
+    verifying = null
     isBlackholeActive = false
     blackholeThread?.interrupt()
     blackholeThread = null

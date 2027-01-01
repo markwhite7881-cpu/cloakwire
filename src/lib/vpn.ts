@@ -15,6 +15,8 @@ import {
 export type VpnState = "stopped" | "starting" | "running" | "error";
 
 export interface VpnStatus {
+  startup_sample?:{latency_ms:number;checked_at:number}|null;
+  startup_issue?:import("./connectionHealth").HealthIssue|null;
   source?:ProfileSource|null;
   run_id?:string|null;
   profile_check?:(ProfileEvidence & {error?:string|null;error_context?:string|null})|null;

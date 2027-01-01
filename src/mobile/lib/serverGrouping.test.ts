@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { buildGroupedServerProfiles } from "./serverGrouping.ts";
+import { buildGroupedServerProfiles, profilesForConnection } from "./serverGrouping.ts";
+import { DEFAULT_SETTINGS } from "../../lib/defaults.ts";
 import type { Outbound, Subscription } from "../../lib/types.ts";
 
 function profile(tag: string, server: string, port = 443): Outbound {
@@ -55,6 +56,49 @@ test("keeps manual first and groups subscription results in subscription order",
     ["subscription:sub-a", "Alpha", [1]],
     ["subscription:sub-b", "Beta", [2]],
   ]);
+});
+
+test("a pinned subscription server is isolated from unrelated invalid links, even across groups", () => {
+  const broken = profile("Invalid", "bad.example");
+  if (broken.protocol !== "vless") throw Error("invalid fixture");
+  broken.tls.fingerprint = "invalid-test-fingerprint";
+  const picked = profile("Picked", "picked.example");
+  const { profiles } = buildGroupedServerProfiles(
+    [profile("Manual", "manual.example")], [subscription("sub", "Provider")],
+    { sub: { outbounds: [broken, picked] } },
+  );
+  assert.deepEqual(profilesForConnection(profiles, 2, DEFAULT_SETTINGS.routing), [picked]);
+  // Selecting the bad entry itself must still validate it, never substitute the good one.
+  assert.deepEqual(profilesForConnection(profiles, 1, DEFAULT_SETTINGS.routing), [broken]);
+  assert.equal(profiles.length, 3);
+});
+
+test("auto selection and auto routing retain the candidate pool", () => {
+  const a = profile("First", "a.example"), b = profile("Second", "b.example");
+  const routing = DEFAULT_SETTINGS.routing;
+  assert.deepEqual(profilesForConnection([a, b], -1, routing), [a, b]);
+  assert.deepEqual(profilesForConnection([a, b], 1, { ...routing, final_outbound: "auto" }), [b, a]);
+  assert.deepEqual(profilesForConnection([a, b], 1, { ...routing, rules: [
+    { id: "r", enabled: true, matchers: { domain: ["test.example"] }, action: { kind: "route", outbound: "auto" } },
+  ] }), [b, a]);
+});
+
+test("include each enabled routing target while leaving unused profiles out of preflight", () => {
+  const a = profile("Pinned", "a.example"), b = profile("Rule", "b.example");
+  const c = profile("Off", "c.example"), d = profile("Final", "d.example");
+  const routing = { ...DEFAULT_SETTINGS.routing, final_outbound: "Final", rules: [
+    { id: "work", enabled: true, matchers: { domain: ["work.example"] }, action: { kind: "route" as const, outbound: "Rule" } },
+    { id: "off", enabled: false, matchers: { domain: ["off.example"] }, action: { kind: "route" as const, outbound: "Off" } },
+  ] };
+  assert.deepEqual(profilesForConnection([b, c, d, a], 3, routing), [a, b, d]);
+});
+
+test("built-in routing names do not pull in a different server using the same label", () => {
+  const picked = profile("Pinned", "pinned.example");
+  const profiles = [picked, profile("proxy", "p.example"), profile("direct", "d.example")];
+  assert.deepEqual(profilesForConnection(profiles, 0, DEFAULT_SETTINGS.routing), [picked]);
+  const direct = { ...DEFAULT_SETTINGS.routing, final_outbound: "direct" };
+  assert.deepEqual(profilesForConnection(profiles, 0, direct), [picked]);
 });
 
 test("maps Home group entries back to the flat selection profile list", () => {

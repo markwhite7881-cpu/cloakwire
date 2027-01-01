@@ -94,6 +94,11 @@ open class ConnectionProbeService:Service() {
    })
    stage="libbox_check"
    Libbox.checkConfig(conf.toString())
+   // A manual share-link check uses the same two fingerprints as a fresh connection.
+   // Recovery must test only its accepted variant, and provider JSON is left alone.
+   val preview = if (engine=="singbox" && this !is RecoveryProbeService && !data.getString("tag").isNullOrEmpty()) {
+     runCatching { RealityChoice.prepare(conf.toString(),tag)?.also { Libbox.checkConfig(it.runtime) } }.getOrNull()
+   } else null
    val handler=object:CommandServerHandler{
     override fun serviceStop(){}
     override fun serviceReload(){}
@@ -106,7 +111,7 @@ open class ConnectionProbeService:Service() {
    stage="libbox_start"
    val server=Libbox.newCommandServer(handler,ProbePlatform.create(cm,network,cancelled,data.getString("networkStamp")?:error("network_lost")));core=server
    if(cancelled.get())return
-   server.start();server.startOrReloadService(conf.toString(),OverrideOptions().apply{autoRedirect=false})
+   server.start();server.startOrReloadService(preview?.runtime ?: conf.toString(),OverrideOptions().apply{autoRedirect=false})
    check(server.ready())
    var child:java.lang.Process?=null
    if(xray!=null){
@@ -133,17 +138,15 @@ open class ConnectionProbeService:Service() {
    }
    if(cancelled.get())return
    stage="https"
-   val started=SystemClock.elapsedRealtime()
-   var success=false
-   for(fallback in listOf(false,true)){
-    if(cancelled.get())return
-    success=runCatching{ProbeHttp.request(httpPort,password,fallback){socket=it}}.getOrDefault(false)
-    if(success)break
-   }
+   val result=StartupVerification.timed(tag,preview?.alternate,{!cancelled.get()},{outbound,fallback->
+     if(engine=="singbox") OutboundCheck.singBox(outbound,fallback)
+     else OutboundCheck.proxy(httpPort,password,fallback){socket=it}
+   },{true}) // The disposable process never changes the live selector.
+   val success=result.issue==null && result.latencyMs!=null
    if(cancelled.get())return
    check(ProbePlatform.choose(cm)==network && ProbePlatform.stamp(cm,network)==data.getString("networkStamp")){"network_lost"}
    finish(if(success)HealthOutcome.HEALTHY else HealthOutcome.FAILED,
-    if(success)null else HealthIssue.PROBE_TARGET_UNAVAILABLE,if(success)SystemClock.elapsedRealtime()-started else null)
+    result.issue,result.latencyMs)
   }catch(error:Throwable){
    if(app.cloakwire.client.BuildConfig.DEBUG)android.util.Log.w("ProfileProbe","failed stage="+stage+" type="+error.javaClass.simpleName+" flags="+listOf("unix","too long","invalid argument","permission denied","address already in use","no such file","bind","log","outbound","dns").filter{error.message?.contains(it,true)==true}.joinToString(","))
    if(!cancelled.get()){

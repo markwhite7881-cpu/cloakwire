@@ -38,6 +38,28 @@ class AndroidEngineConfigTest {
     assertEquals("warn", root.getJSONObject("log").getString("level"))
   }
 
+  @Test fun `generated controller is absent from both Android startup and preflight`() {
+    val raw = JSONObject(fixture).put("experimental", JSONObject().put("clash_api",
+      JSONObject().put("external_controller", "127.0.0.1:9090").put("default_mode", "proxy")))
+    val prepared = AndroidEngineConfig.singBox(raw.toString(), "[]", "exclude", own, "/private/box.log")
+    assertFalse(JSONObject(prepared).has("experimental"))
+    assertFalse(JSONObject(AndroidEngineConfig.forCheck(prepared, "singbox")).has("experimental"))
+    assertEquals("provider", JSONObject(prepared).getJSONObject("route").getString("final"))
+  }
+
+  @Test fun `removing the unsupported Clash API preserves other provider options`() {
+    val options = JSONObject().put("cache_file", JSONObject().put("enabled", true))
+        .put("clash_api", JSONObject().put("external_controller", "127.0.0.1:9090"))
+    val raw = JSONObject(fixture).put("experimental", options).toString()
+    val prepared = AndroidEngineConfig.singBox(raw, "[]", "exclude", own, "/private/box.log")
+    val check = AndroidEngineConfig.forCheck(prepared, "singbox")
+    for (config in listOf(prepared, check)) {
+      val experimental = JSONObject(config).getJSONObject("experimental")
+      assertFalse(experimental.has("clash_api"))
+      assertTrue(experimental.getJSONObject("cache_file").getBoolean("enabled"))
+    }
+  }
+
   @Test fun `normalization is repeatable without duplicating DNS and private bypass rules`() {
     val once = AndroidEngineConfig.singBox(fixture, "[]", "exclude", own, "/private/box.log")
     val twice = AndroidEngineConfig.singBox(once, "[]", "exclude", own, "/private/box.log")

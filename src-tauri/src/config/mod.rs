@@ -693,11 +693,11 @@ fn build_dns(settings: &GeneratorSettings) -> Value {
         .clone()
         .unwrap_or_else(|| "https://dns.google/dns-query".to_string());
 
-    // Upgrade the old Windows default at generation time, including saved
+    // Upgrade the Windows and Android default at generation time, including saved
     // settings. Direct DNS on port 53 can be blocked while HTTPS still works.
     // The literal IP bootstraps without DNS and certificate verification stays
     // enabled. Explicit schemes (including udp://1.1.1.1) remain user choices.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "android"))]
     let local_input = if local_input == "1.1.1.1" {
         "https://1.1.1.1/dns-query".to_string()
     } else {
@@ -1361,15 +1361,45 @@ mod tests {
         assert!(outs.iter().any(|o| o["tag"] == "block"));
     }
 
+    #[cfg(target_os = "android")]
+    #[test]
+    fn android_direct_dns_keeps_explicit_transport_and_remote_policy() {
+        for (input, expected) in [
+            (None, "https"),
+            (Some("1.1.1.1"), "https"),
+            (Some("udp://1.1.1.1"), "udp"),
+            (Some("tcp://1.1.1.1"), "tcp"),
+        ] {
+            let settings = GeneratorSettings {
+                local_dns: input.map(str::to_owned),
+                remote_dns: Some("1.1.1.1".into()),
+                ..Default::default()
+            };
+            let dns = build_dns(&settings);
+            let direct = &dns["servers"][0];
+            assert_eq!(direct["type"], expected);
+            assert_eq!(direct["server"], "1.1.1.1");
+            if expected == "https" {
+                assert_eq!(direct["path"], "/dns-query");
+            }
+            assert!(direct.get("detour").is_none());
+            assert_eq!(dns["servers"][1]["type"], "tcp");
+            assert_eq!(dns["servers"][1]["detour"], "proxy");
+        }
+    }
+
     #[test]
     fn dns_uses_typed_servers() {
         let cfg = Config::build(&fixture_outbounds(), &GeneratorSettings::default());
         let servers = cfg["dns"]["servers"].as_array().unwrap();
         assert_eq!(servers.len(), 2);
-        // Windows upgrades the legacy default to direct DoH; other platforms keep UDP.
+        // Windows and Android upgrade the saved default without changing explicit transports.
         let local = &servers[0];
         assert_eq!(local["tag"], "local");
-        assert_eq!(local["type"], if cfg!(windows) { "https" } else { "udp" });
+        assert_eq!(
+            local["type"],
+            if cfg!(any(windows, target_os = "android")) { "https" } else { "udp" }
+        );
         assert_eq!(local["server"], "1.1.1.1");
         assert!(local.get("detour").is_none());
         // Remote default is https://dns.google/dns-query — type=https over proxy detour.

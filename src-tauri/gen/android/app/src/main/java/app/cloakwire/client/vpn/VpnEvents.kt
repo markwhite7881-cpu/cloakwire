@@ -38,8 +38,17 @@ object VpnEvents {
     checkEvidence=source?.let { ProfileCheckEvidence(it,outcome,System.currentTimeMillis(),error,context) }
     emit()
   }
+  private val startup = StartupNotice()
+
+  @Synchronized internal fun recordStartup(owner: String, result: StartupVerification.Result?) {
+    if (state != STATE_RUNNING || owner != runId) return
+    if (result == null && startup.issue(owner) == null && startup.sample(owner) == null) return
+    startup.report(owner, result?.issue, result?.latencyMs)
+    emit()
+  }
   @Synchronized internal fun acceptSource(source:ProfileSource?,name:String,acceptedRun:String=java.util.UUID.randomUUID().toString()) {
     ProbeCoordinator.invalidate()
+    startup.accept(acceptedRun)
     acceptedSource=source;profileName=name;runId=acceptedRun
   }
   @Synchronized internal fun currentRun():String=runId?:"stopped"
@@ -64,6 +73,7 @@ object VpnEvents {
   @Synchronized
   fun update(newState: String, newMessage: String = "") {
     if(newState==STATE_STOPPED){acceptedSource=null;runId=null;profileName=null;if(checkEvidence?.outcome=="checking")checkEvidence=null}
+    if (newState != STATE_RUNNING) startup.accept(runId)
     state = newState
     message = newMessage
     since = System.currentTimeMillis()
@@ -103,6 +113,12 @@ object VpnEvents {
     obj.put("engine", activeEngine)
     obj.put("source", acceptedSource?.toJson()?:org.json.JSONObject.NULL)
     obj.put("run_id", runId?:org.json.JSONObject.NULL)
+    if (state == STATE_RUNNING) {
+      startup.issue(runId)?.let { obj.put("startup_issue", it) }
+      startup.sample(runId)?.let {
+        obj.put("startup_sample", org.json.JSONObject().put("latency_ms", it.latencyMs).put("checked_at", it.at))
+      }
+    }
     obj.put("profile_name", profileName?:org.json.JSONObject.NULL)
     obj.put("profile_check", checkEvidence?.toJson()?:org.json.JSONObject.NULL)
     return obj
