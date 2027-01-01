@@ -63,8 +63,13 @@ if ($Phase -eq 'stage') {
         'darwin-x86_64' = 'cloakwire-macos-x64'
         'android-arm64-v8a' = 'cloakwire-android'
     }
+    $platforms = @($catalog.platform | Sort-Object -Unique)
+    $directories = @{}
+    foreach ($platform in $platforms) {
+        $directories[$platform] = Get-ReleaseInputDirectory $inputDir $groups[$platform] $platforms.Count
+    }
     foreach ($item in $catalog) {
-        $group = Join-Path $inputDir $groups[$item.platform]
+        $group = $directories[$item.platform]
         $name = "Cloakwire_${version}_$($item.suffix)"
         if ($item.platform -eq 'android-arm64-v8a') {
             $name = "Cloakwire_${version}_arm64-v8a_release-unsigned.apk"
@@ -74,8 +79,8 @@ if ($Phase -eq 'stage') {
         if ($file.LinkType -or $file.Length -le 0) { throw "Invalid package $name" }
         Copy-Item -LiteralPath $file.FullName -Destination $target
     }
-    $records = @(foreach ($platform in ($catalog.platform | Sort-Object -Unique)) {
-        $group = Join-Path $inputDir $groups[$platform]
+    $records = @(foreach ($platform in $platforms) {
+        $group = $directories[$platform]
         $dependencies = Get-Content -Raw -LiteralPath (Join-Path $group 'inputs.json') | ConvertFrom-Json
         foreach ($dep in $dependencies) {
             if ($dep.name -cnotmatch '^[\w.\-]+$' -or $dep.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $dep.size -le 0) { throw 'Invalid input record.' }

@@ -72,6 +72,21 @@ try {
         $actual = [IO.File]::ReadAllText($quoteLog)
         Assert-Equal $actual $literal
     }
+    $incoming = Join-Path $fixture 'incoming'
+    $android = Join-Path $incoming 'cloakwire-android'
+    $null = New-Item -ItemType Directory -Path $incoming
+    Assert-Throws { Get-ReleaseInputDirectory $incoming 'cloakwire-android' 1 } 'Missing'
+    [IO.File]::WriteAllText((Join-Path $incoming 'inputs.json'), '[]')
+    Assert-Equal (Get-ReleaseInputDirectory $incoming 'cloakwire-android' 1) $incoming
+    Assert-Throws { Get-ReleaseInputDirectory $incoming 'cloakwire-android' 4 } 'flat'
+    $null = New-Item -ItemType Directory -Path $android
+    [IO.File]::WriteAllText((Join-Path $android 'inputs.json'), '[]')
+    Assert-Throws { Get-ReleaseInputDirectory $incoming 'cloakwire-android' 1 } 'flat'
+    Remove-Item -LiteralPath (Join-Path $incoming 'inputs.json')
+    Assert-Equal (Get-ReleaseInputDirectory $incoming 'cloakwire-android' 1) $android
+    Assert-Equal (Get-ReleaseInputDirectory $incoming 'cloakwire-android' 4) $android
+    Assert-Throws { Get-ReleaseInputDirectory $incoming 'cloakwire-windows' 4 } 'Missing'
+
     Assert-ReleaseVersionIncrease '1.4.9' 'v1.4.8' @('v1.3.9','v1.4.8')
     $passed++
     Assert-Throws { Assert-ReleaseVersionIncrease '1.4.0' 'v1.4.8' @('v1.3.9','v1.4.8') } 'downgraded'

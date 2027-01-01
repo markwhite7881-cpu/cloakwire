@@ -57,6 +57,26 @@ function Get-ReleaseCatalog {
     }
 }
 
+function Get-ReleaseInputDirectory {
+    param([string]$InputDir, [string]$Group, [int]$GroupCount)
+    # A single pattern match may be extracted directly into the download
+    # directory. Never mix a flat package with another group's metadata.
+    $nested = Join-Path $InputDir $Group
+    $selected = $nested
+    if (Test-Path -LiteralPath (Join-Path $InputDir 'inputs.json') -PathType Leaf) {
+        if ($GroupCount -ne 1 -or (Test-Path -LiteralPath $nested)) {
+            throw "Unexpected flat input layout for $Group."
+        }
+        $selected = $InputDir
+    }
+    $inventory = Join-Path $selected 'inputs.json'
+    if (!(Test-Path -LiteralPath $inventory -PathType Leaf)) { throw "Missing inputs.json for $Group." }
+    if ((Get-Item -LiteralPath $selected).LinkType -or (Get-Item -LiteralPath $inventory).LinkType) {
+        throw "Linked release input for $Group."
+    }
+    return $selected
+}
+
 function Get-ReleaseAssetNames {
     param([string]$ProjectRoot, [string]$Version, [switch]$IncludeBuildInfo, [string]$Scope = "all")
     $names = @()
@@ -125,4 +145,4 @@ function Assert-ReleaseVersionIncrease {
         if ([version]$Version -le [version]$tag.Substring(1)) { throw 'Stable publication must increase every public stable version; latest cannot be downgraded.' }
     }
 }
-Export-ModuleMember -Function Assert-ReleaseVersionIncrease, Invoke-ReleaseCommand, Get-ReleaseCatalog, Get-ReleaseAssetNames, Assert-ReleaseSource, Assert-FreshReleaseArtifact, Assert-UploadedReleaseAssets, ConvertTo-ReleaseShellArgument, Get-ReleaseFileRecord
+Export-ModuleMember -Function Get-ReleaseInputDirectory, Assert-ReleaseVersionIncrease, Invoke-ReleaseCommand, Get-ReleaseCatalog, Get-ReleaseAssetNames, Assert-ReleaseSource, Assert-FreshReleaseArtifact, Assert-UploadedReleaseAssets, ConvertTo-ReleaseShellArgument, Get-ReleaseFileRecord
